@@ -1,10 +1,12 @@
 -- =============================================================================
 -- MaGE - COLLADA reader
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M = {}
+
+local C = require("editor/mage/core/Common")
 
 -- =============================================================================
 -- CONSTANTS
@@ -14,6 +16,7 @@ local skipNames = {"^colmesh", "^collision", "^col[%-_]", "^los[%-_]", "^los$", 
 local identity  = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}
 local yUp       = {1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1}
 local plainTint = 0.98
+local lodTurn   = 0.05
 
 -- =============================================================================
 -- XML
@@ -232,6 +235,9 @@ local function emit(out, prim, m, nm, mirrored, material)
         if prim.ins.uv2 then sm.uvs2 = {} end
         out[material] = sm
         out[#out + 1] = sm
+    elseif prim.ins.uv2 and not sm.uvs2 then
+        sm.uvs2 = {}
+        for i, t in ipairs(sm.uvs) do sm.uvs2[i] = t end
     end
     local ins = prim.ins
     for _, poly in ipairs(prim.polys) do
@@ -250,7 +256,7 @@ local function emit(out, prim, m, nm, mirrored, material)
                 sm.csum                    = cs
             end
             corners[#corners + 1] = {p = point(m, x, y, z), n = nx and direction(nm, nx, ny, nz),
-                                     uv = {u = u or 0, v = 1 - (v or 0)}, uv2 = sm.uvs2 and {u = u2 or 0, v = 1 - (v2 or 0)}}
+                                     uv = {u = u or 0, v = 1 - (v or 0)}, uv2 = sm.uvs2 and {u = u2 or u or 0, v = 1 - (v2 or v or 0)}}
         end
         for k = 2, (corners and #corners or 0) - 1 do
             local a, b, c = corners[1], corners[k], corners[k + 1]
@@ -326,7 +332,7 @@ end
 
 local function sameMatrix(a, b)
     for i = 1, 16 do
-        if math.abs(a[i] - b[i]) > 1e-3 then return false end
+        if math.abs(a[i] - b[i]) > ((i % 4 == 0) and 1e-3 or lodTurn) then return false end
     end
     return true
 end
@@ -422,7 +428,7 @@ local function read(text)
         local cs = sm.csum
         if cs and cs[4] > 0 then
             local t = {}
-            for k = 1, 3 do t[k] = math.floor(math.max(0.0, math.min(1.0, cs[k] / cs[4])) * 255 + 0.5) / 255 end
+            for k = 1, 3 do t[k] = C.roundTo(math.max(0.0, math.min(1.0, cs[k] / cs[4])), 255) end
             if t[1] < plainTint or t[2] < plainTint or t[3] < plainTint then sm.tint = t end
         end
         sm.csum = nil

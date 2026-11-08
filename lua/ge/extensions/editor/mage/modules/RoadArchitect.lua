@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - Road Architect capture
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -18,7 +18,7 @@ require("editor/mage/modules/Export")
 -- CONSTANTS
 -- =============================================================================
 
-local raModule    = "editor/tech/roadArchitect/roadMesh"
+local raModule    = "editor/roadArchitect/roadMesh"
 local objPrefix   = "mageRA_"
 local snapMaxLift = 2.0
 
@@ -35,10 +35,6 @@ local snapTerrain  = true
 -- =============================================================================
 -- CAPTURE
 -- =============================================================================
-
-local function pack(...)
-    return select('#', ...), {...}
-end
 
 local function proxyFor(real, onMesh)
     local proxy = {}
@@ -81,7 +77,7 @@ local function capture(fn, keep, ...)
     local parts = {}
     local orig  = createObject
     local ray   = castRayStatic
-    if snapTerrain and type(ray) == "function" then castRayStatic = terrainRay(ray) end
+    if snapTerrain then castRayStatic = terrainRay(ray) end
     createObject = function(cls, ...)
         local o = orig(cls, ...)
         if cls ~= "ProceduralMesh" or not o then return o end
@@ -95,7 +91,7 @@ local function capture(fn, keep, ...)
             end
         end)
     end
-    local n, r    = pack(pcall(fn, ...))
+    local n, r    = C.pack(pcall(fn, ...))
     createObject  = orig
     castRayStatic = ray
     if not r[1] then error(r[2], 0) end

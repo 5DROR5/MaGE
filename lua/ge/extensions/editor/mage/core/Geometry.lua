@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - geometry builder
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -21,10 +21,9 @@ local Modules     = require("editor/mage/core/Modules")
 local Ornament    = require("editor/mage/core/Ornament")
 local Roof        = require("editor/mage/core/Roof")
 local Texture     = require("editor/mage/core/Texture")
-local clamp       = C.clamp
+local Drops       = require("editor/mage/core/Drops")
 local levelDir    = C.levelDir
 local md5Prefix32 = C.md5Prefix32
-local v3          = C.v3
 
 -- =============================================================================
 -- CURB SIZES
@@ -68,10 +67,17 @@ end
 local styleFile = C.styleFile
 
 local mrState = {turnScale = 1.0, up = nil, curbMat = nil, wallStyle = nil,
-                 curbBand0 = false, note = nil, orient = false, vBase = 0.0}
+                 curbBand0 = false, orient = false, vBase = 0.0, bkey = nil, level = nil}
 
 local mr       = {}
 local features = {}
+
+local parkReach = 3.0
+local parkGrade = 0.15
+local parkProbe = 0.5
+local parkBury  = 0.3
+mr.parks        = {}
+mr.dropLog      = {}
 
 local stylePath = ""
 local styleCfg  = nil
@@ -100,10 +106,7 @@ end
 
 local function orderedStyleNames(axis)
     local styles = styleCfg and styleCfg[axis] and styleCfg[axis].styles
-    local out    = {}
-    for nm in pairs(styles or {}) do out[#out + 1] = nm end
-    table.sort(out)
-    return out
+    return tableKeysSorted(styles or {})
 end
 
 local function weightedPick(axis, weights, names, key)
@@ -167,6 +170,7 @@ function mr.rawStyle(key)
             local mat = mr.batMat(hit.material)
             if not mat then hit = false else hit.material = mat end
         end
+        if hit and hit.tint then hit.base, hit.material = hit.material, Texture.tintName(hit.tint, hit.material) end
         if rawStyles.n >= 512 then rawStyles.map, rawStyles.n = {}, 0 end
         rawStyles.map[key], rawStyles.n = hit, rawStyles.n + 1
     end
@@ -325,7 +329,7 @@ local function curbFaceV(depth)
     local atlas = curbAtlas()
     if not atlas then
         local _, sv = mr.curbScale()
-        return (depth + mrState.vBase) / sv + 0.5
+        return 0.5 - (depth + mrState.vBase) / sv
     end
     local k = (curb.height > 1e-9) and (depth / curb.height) or 0.0
     if atlas.paintOn == "top" then
@@ -358,10 +362,18 @@ local function crKnots(p0, p1, p2, p3)
     return t
 end
 
-local function knotLerp(a, b, ta, tb, u)
-    if tb - ta < 1e-12 then return b end
-    local f = (u - ta) / (tb - ta)
-    return a * (1.0 - f) + b * f
+local function knotF(ta, tb, u)
+    if tb - ta < 1e-12 then return 1.0 end
+    return (u - ta) / (tb - ta)
+end
+
+local function knotMix(c0, c1, c2, c3, f1, f2, f3, g1, g2)
+    local a1 = c0 * (1.0 - f1) + c1 * f1
+    local a2 = c1 * (1.0 - f2) + c2 * f2
+    local a3 = c2 * (1.0 - f3) + c3 * f3
+    local b1 = a1 * (1.0 - g1) + a2 * g1
+    local b2 = a2 * (1.0 - g2) + a3 * g2
+    return b1 * (1.0 - f2) + b2 * f2
 end
 
 local function crPoint(p0, p1, p2, p3, t, kn)
@@ -375,19 +387,21 @@ local function crPoint(p0, p1, p2, p3, t, kn)
     end
     local k0, k1, k2, k3 = kn[1], kn[2], kn[3], kn[4]
     local u              = k1 + (k2 - k1) * t
-    local a1             = knotLerp(p0, p1, k0, k1, u)
-    local a2             = knotLerp(p1, p2, k1, k2, u)
-    local a3             = knotLerp(p2, p3, k2, k3, u)
-    local b1             = knotLerp(a1, a2, k0, k2, u)
-    local b2             = knotLerp(a2, a3, k1, k3, u)
-    return knotLerp(b1, b2, k1, k2, u)
+    local f1             = knotF(k0, k1, u)
+    local f2             = knotF(k1, k2, u)
+    local f3             = knotF(k2, k3, u)
+    local g1             = knotF(k0, k2, u)
+    local g2             = knotF(k1, k3, u)
+    if type(p0) == "number" then return knotMix(p0, p1, p2, p3, f1, f2, f3, g1, g2) end
+    return vec3(knotMix(p0.x, p1.x, p2.x, p3.x, f1, f2, f3, g1, g2), knotMix(p0.y, p1.y, p2.y, p3.y, f1, f2, f3, g1, g2),
+                knotMix(p0.z, p1.z, p2.z, p3.z, f1, f2, f3, g1, g2))
 end
 
 local function segmentTValues(p0, p1, p2, p3, spacing, kn, maxTurnDeg)
     local limit  = maxTurnDeg or smoothing.maxTurnDeg
     local segLen = (p2 - p1):length()
     if limit >= 180.0 then
-        local steps = math.max(1, math.floor(segLen / spacing + 0.5))
+        local steps = math.max(1, round(segLen / spacing))
         local ts    = {}
         for s = 1, steps do ts[s] = s / steps end
         return ts
@@ -410,6 +424,7 @@ local function segmentTValues(p0, p1, p2, p3, spacing, kn, maxTurnDeg)
         end
         if cur then prevDir = cur end
         if i == dense or accD >= spacing or accA >= limit * mrState.turnScale then
+            if i == dense and #ts > 0 and accD < spacing * smoothing.minTail then ts[#ts] = nil end
             ts[#ts + 1] = i / dense
             accD, accA = 0.0, 0.0
         end
@@ -417,11 +432,31 @@ local function segmentTValues(p0, p1, p2, p3, spacing, kn, maxTurnDeg)
     return ts
 end
 
+function mr.pinch(stations, tangents, nc)
+    local n = #stations
+    for k = 1, nc do
+        for _, key in ipairs({"top", "bot"}) do
+            local prev = stations[1][key][k]
+            for i = 2, n do
+                local q = stations[i][key][k]
+                if q and prev then
+                    local t = tangents[i] + tangents[i - 1]
+                    if (q.x - prev.x) * t.x + (q.y - prev.y) * t.y < 0.0 then
+                        q                   = vec3(prev.x, prev.y, q.z)
+                        stations[i][key][k] = q
+                    end
+                end
+                prev = q
+            end
+        end
+    end
+end
+
 local function smoothPath(points, spacing)
     local n = #points
     if n < 3 or spacing <= 0 then
         local out = {}
-        for i = 1, n do out[i] = v3(points[i]) end
+        for i = 1, n do out[i] = vec3(points[i]) end
         return out
     end
 
@@ -429,7 +464,7 @@ local function smoothPath(points, spacing)
     for i = 1, n do padded[#padded + 1] = points[i] end
     padded[#padded + 1] = points[n] * 2.0 - points[n - 1]
 
-    local result = {v3(points[1])}
+    local result = {vec3(points[1])}
     for i = 2, #padded - 2 do
         local p0, p1, p2, p3 = padded[i - 1], padded[i], padded[i + 1], padded[i + 2]
         if (p2 - p1):length() >= 1e-6 then
@@ -489,30 +524,30 @@ function mr.depthHermite(d1, d2, m1, m2, span, f)
               + (3.0 * f2 - 2.0 * f3) * d2 + (f3 - f2) * span * m2
 end
 
-local function smoothWidths(points, widths, spacing, depths, maxTurnDeg, depthStep)
+local function smoothWidths(points, widths, spacing, depths, maxTurnDeg, depthStep, cyclic)
     local n = #points
     if n < 3 or spacing <= 0 then
         local op, ow, od = {}, {}, (depths and {} or nil)
         for i = 1, n do
-            op[i] = v3(points[i]); ow[i] = widths[i]
+            op[i] = vec3(points[i]); ow[i] = widths[i]
             if od then od[i] = depths[i] end
         end
         return op, ow, od
     end
 
-    local pp = {points[1] * 2.0 - points[2]}
-    local pw = {widths[1]}
+    local pp = {cyclic and points[n - 1] or (points[1] * 2.0 - points[2])}
+    local pw = {cyclic and widths[n - 1] or widths[1]}
     local pd = depths and {depths[1]} or nil
     for i = 1, n do
         pp[#pp + 1] = points[i]
         pw[#pw + 1] = widths[i]
         if pd then pd[#pd + 1] = depths[i] end
     end
-    pp[#pp + 1] = points[n] * 2.0 - points[n - 1]
-    pw[#pw + 1] = widths[n]
+    pp[#pp + 1] = cyclic and points[2] or (points[n] * 2.0 - points[n - 1])
+    pw[#pw + 1] = cyclic and widths[2] or widths[n]
     if pd then pd[#pd + 1] = depths[n] end
 
-    local rp, rw = {v3(points[1])}, {widths[1]}
+    local rp, rw = {vec3(points[1])}, {widths[1]}
     local rd     = depths and {depths[1]} or nil
     for i = 2, #pp - 2 do
         local p0, p1, p2, p3 = pp[i - 1], pp[i], pp[i + 1], pp[i + 2]
@@ -600,7 +635,7 @@ function mr.surfaceBegin()
     for _, pre in ipairs(mr.legacyPrefixes or {}) do prefixes[#prefixes + 1] = pre end
     for _, nm in ipairs(scenetree.findClassObjects("TSStatic") or {}) do
         for _, pre in ipairs(prefixes) do
-            if nm:sub(1, #pre) == pre then
+            if nm:startswith(pre) then
                 local o = scenetree.findObject(nm)
                 if o then off(o) end
                 break
@@ -608,9 +643,9 @@ function mr.surfaceBegin()
         end
     end
     for _, nm in ipairs(scenetree.findClassObjects("Prefab") or {}) do
-        local o    = nm:sub(1, #mr.daePrefix) == mr.daePrefix and scenetree.findObject(nm)
+        local o    = nm:startswith(mr.daePrefix) and scenetree.findObject(nm)
         local file = o and tostring(o:getField("filename", 0) or "") or ""
-        local ok   = file ~= "" and (C.fileExists(file) or C.fileExists("/" .. file))
+        local ok   = file ~= "" and (FS:fileExists(file) or FS:fileExists("/" .. file))
         for _, id in ipairs(ok and o:getChildrenObjectIds() or {}) do
             local c = scenetree.findObjectById(id)
             if c then off(c) end
@@ -1505,7 +1540,7 @@ local function addRoundedEnds(points, tangents, dists, widths, closed,
 
                 local seen, uniq = {}, {}
                 for _, x in ipairs(thetas) do
-                    local r = math.floor(x * 1e9 + 0.5) / 1e9
+                    local r = C.roundTo(x, 1e9)
                     if not seen[r] then seen[r] = true; uniq[#uniq + 1] = r end
                 end
                 table.sort(uniq)
@@ -1629,10 +1664,36 @@ function mr.tagCurb(sm)
     return mr.tag(sm, st, su, sv)
 end
 
+function mr.bayOf(key, level, n)
+    local seed = 7
+    for i = 1, #key do seed = (seed * 31 + key:byte(i)) % 2147483647 end
+    local perm = {}
+    for i = 1, n do perm[i] = i - 1 end
+    for i = n, 2, -1 do
+        seed    = (seed * 48271) % 2147483647
+        local j = seed % i + 1
+        perm[i], perm[j] = perm[j], perm[i]
+    end
+    return perm[level % n + 1]
+end
+
+function mr.floorShift(st)
+    local n = st.bays
+    if not (n and st.cell and mrState.bkey and mrState.level) then return st end
+    local su, sv = st.scale[1], st.scale[2]
+    local off    = st.off or {}
+    if math.abs((off[1] or 0) + su / 2.0) > 1e-4 or math.abs((off[2] or 0) - sv / 2.0) > 1e-4 then return st end
+    local k = mr.bayOf(mrState.bkey, mrState.level, n)
+    if k == 0 then return st end
+    local out = shallowcopy(st)
+    out.off   = {off[1] + k * su / n, off[2]}
+    return out
+end
+
 function mr.placeAll(list)
     for _, sm in ipairs(list) do
         if sm.tex then
-            Texture.apply(sm, sm.tex.su, sm.tex.sv, sm.tex.st, uvFlipV)
+            Texture.apply(sm, sm.tex.su, sm.tex.sv, mr.floorShift(sm.tex.st), uvFlipV)
             sm.tex = nil
         end
     end
@@ -1647,13 +1708,15 @@ local function pushTri(sm, a, b, c, n, ua, ub, uc)
 end
 
 local function windingNormal(vs)
-    local n = vec3(0, 0, 0)
-    local m = #vs
+    local x, y, z = 0.0, 0.0, 0.0
+    local m       = #vs
     for i = 1, m do
         local a, b = vs[i], vs[(i % m) + 1]
-        n          = n + a:cross(b)
+        x          = x + a.y * b.z - a.z * b.y
+        y          = y + a.z * b.x - a.x * b.z
+        z          = z + a.x * b.y - a.y * b.x
     end
-    return n
+    return vec3(x, y, z)
 end
 
 local function emitFace(sm, vs, uvs, want)
@@ -1682,18 +1745,18 @@ local function emitFace(sm, vs, uvs, want)
     end
 end
 
-local function pushQuad(sm, pA1, pA2, pB2, pB1, uvA1, uvA2, uvB2, uvB1, want)
+local function quad(sm, pA1, pA2, pB2, pB1, uvA1, uvA2, uvB2, uvB1, want, flip)
     if mrState.orient then
-        emitFace(sm, {pA1, pA2, pB2, pB1}, {uvA1, uvA2, uvB2, uvB1}, want or vec3(0, 0, 1))
+        emitFace(sm, {pA1, pA2, pB2, pB1}, {uvA1, uvA2, uvB2, uvB1}, want)
         return
     end
-    local e1 = pA2 - pA1
-    local e2 = pB1 - pA1
-    local n  = e1:cross(e2)
-    if n:length() < 1e-9 then n = (pB2 - pA1):cross(e2) end
+    local wn = windingNormal({pA1, pA2, pB2, pB1})
+    local n  = wn
+    if n:length() < 1e-9 then n = (pA2 - pA1):cross(pB1 - pA1) end
+    if n:length() < 1e-9 then n = (pB2 - pA1):cross(pB1 - pA1) end
     if n:length() < 1e-9 then return end
     n = n:normalized()
-    if n.z < 0 then n = n * -1 end
+    if flip and n:dot(flip) < 0 then n = n * -1 end
 
     local nIdx = pushNormal(sm, n)
     local i1   = pushVert(sm, pA1)
@@ -1705,45 +1768,24 @@ local function pushQuad(sm, pA1, pA2, pB2, pB1, uvA1, uvA2, uvB2, uvB1, want)
     local t3   = pushUV(sm, uvB2[1], uvB2[2])
     local t4   = pushUV(sm, uvB1[1], uvB1[2])
 
-    if windingNormal({pA1, pA2, pB2, pB1}):dot(n) * S.faceSign < 0 then
-        pushTri(sm, i1, i3, i2, nIdx, t1, t3, t2)
-        pushTri(sm, i1, i4, i3, nIdx, t1, t4, t3)
+    local function keep(a, b, c) return (b - a):cross(c - a):dot(wn) >= 0.0 end
+    if wn:dot(n) * S.faceSign < 0 then
+        if keep(pA1, pA2, pB2) then pushTri(sm, i1, i3, i2, nIdx, t1, t3, t2) end
+        if keep(pA1, pB2, pB1) then pushTri(sm, i1, i4, i3, nIdx, t1, t4, t3) end
         return
     end
-    pushTri(sm, i1, i2, i3, nIdx, t1, t2, t3)
-    pushTri(sm, i1, i3, i4, nIdx, t1, t3, t4)
+    if keep(pA1, pA2, pB2) then pushTri(sm, i1, i2, i3, nIdx, t1, t2, t3) end
+    if keep(pA1, pB2, pB1) then pushTri(sm, i1, i3, i4, nIdx, t1, t3, t4) end
+end
+
+local upAxis = vec3(0, 0, 1)
+
+local function pushQuad(sm, pA1, pA2, pB2, pB1, uvA1, uvA2, uvB2, uvB1, want)
+    quad(sm, pA1, pA2, pB2, pB1, uvA1, uvA2, uvB2, uvB1, want or upAxis, upAxis)
 end
 
 local function pushWall(sm, pA1, pA2, pB2, pB1, uvA1, uvA2, uvB2, uvB1, outward)
-    if mrState.orient then
-        emitFace(sm, {pA1, pA2, pB2, pB1}, {uvA1, uvA2, uvB2, uvB1}, outward)
-        return
-    end
-    local e1 = pA2 - pA1
-    local e2 = pB1 - pA1
-    local n  = e1:cross(e2)
-    if n:length() < 1e-9 then n = (pB2 - pA1):cross(e2) end
-    if n:length() < 1e-9 then return end
-    n = n:normalized()
-    if outward and n:dot(outward) < 0 then n = n * -1 end
-
-    local nIdx = pushNormal(sm, n)
-    local i1   = pushVert(sm, pA1)
-    local i2   = pushVert(sm, pA2)
-    local i3   = pushVert(sm, pB2)
-    local i4   = pushVert(sm, pB1)
-    local t1   = pushUV(sm, uvA1[1], uvA1[2])
-    local t2   = pushUV(sm, uvA2[1], uvA2[2])
-    local t3   = pushUV(sm, uvB2[1], uvB2[2])
-    local t4   = pushUV(sm, uvB1[1], uvB1[2])
-
-    if windingNormal({pA1, pA2, pB2, pB1}):dot(n) * S.faceSign < 0 then
-        pushTri(sm, i1, i3, i2, nIdx, t1, t3, t2)
-        pushTri(sm, i1, i4, i3, nIdx, t1, t4, t3)
-        return
-    end
-    pushTri(sm, i1, i2, i3, nIdx, t1, t2, t3)
-    pushTri(sm, i1, i3, i4, nIdx, t1, t3, t4)
+    quad(sm, pA1, pA2, pB2, pB1, uvA1, uvA2, uvB2, uvB1, outward, outward)
 end
 
 function mr.pushCapRing(sm, st, ring, uvFor, want)
@@ -1815,11 +1857,7 @@ function mr.pushCapRing(sm, st, ring, uvFor, want)
 end
 
 function mr.capCurbUV(localX, htLocal, zLocal)
-    local depth = math.max(0.0, htLocal - zLocal)
-    local atlas = curbAtlas()
-    local _, sv = mr.curbScale()
-    local sc    = (atlas and atlas.uScale) or sv
-    return {localX / sc + 0.5, curbFaceV(depth)}
+    return {curbU(localX), curbFaceV(math.max(0.0, htLocal - zLocal))}
 end
 
 function mr.capWalkUV(edgeDist, sign, localX, htLocal, zLocal)
@@ -1901,7 +1939,6 @@ end
 
 function mr.prepareMeshRoad(spl)
     mr.depthRingKeys      = {}
-    local note            = {}
     local raw, rawW, rawH = spl.points, spl.widths, spl.depths
     local closed          = mr.isClosedLoop(raw)
 
@@ -1923,11 +1960,7 @@ function mr.prepareMeshRoad(spl)
         end
     end
     if meshRoad.roll and spl.roll and tilted then
-        local nodeD = {0.0}
-        for k = 2, #raw do
-            local a, b = raw[k - 1], raw[k]
-            nodeD[k]   = nodeD[k - 1] + math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2 + (b.z - a.z) ^ 2)
-        end
+        local nodeD      = mr.cumulativeDistances(raw)
         mrState.up       = function(s) return mr.upAt(ups, nodeD, s) end
         local lever, hw0 = 0.0, (rawW[1] or 2.0) / 2.0
         for k, u in ipairs(ups) do
@@ -1937,7 +1970,6 @@ function mr.prepareMeshRoad(spl)
             if lv > lever then lever = lv end
         end
         mrState.turnScale = (lever > 1e-6) and clamp(hw0 / lever, 0.12, 1.0) or 1.0
-        note.roll         = true
     end
 
     local spacing = meshRoad.smoothCorners and meshRoad.segLen or 0.0
@@ -1952,39 +1984,27 @@ function mr.prepareMeshRoad(spl)
     end
 
     if meshRoad.minRadiusMargin > 0 and not closed and not forced then
-        local disp, iters, ratio, at
-        p, w, h, disp, iters, ratio, at = mr.relaxForSweptPath(p, w, h, spacing, turn)
-        note.relaxDisp, note.relaxIters = disp, iters
-        note.sweptRatio, note.sweptAt   = ratio, at
+        p, w, h = mr.relaxForSweptPath(p, w, h, spacing, turn)
     end
 
     if meshRoad.smoothCorners then
         if meshRoad.sharpCorners then
-            local nSharp, runaway, mitres
-            p, w, h, nSharp, runaway, mitres = mr.sharpenCorners(
+            local _, mitres
+            p, w, h, _, _, mitres = mr.sharpenCorners(
                 p, w, h, meshRoad.segLen, turn, meshRoad.sharpRatio, forced)
-            note.sharp, note.sharpRunaway = nSharp, runaway
-            mrState.mitres                = mitres
+            mrState.mitres        = mitres
         end
         p, w, h = smoothWidths(p, w, meshRoad.segLen, h, turn,
                                        meshRoad.depthStep)
         p, w, h = mr.dedupe(p, w, h)
         if meshRoad.miterStrip and mrState.mitres then
-            local nStrip
-            p, w, h, nStrip    = mr.stripMitreTail(p, w, h, mrState.mitres)
-            note.mitreStripped = nStrip
+            p, w, h = mr.stripMitreTail(p, w, h, mrState.mitres)
         end
     end
 
-    local before    = #p
-    p, w, h         = mr.applySimplify(p, w, h, nil)
-    note.simplified = before - #p
+    p, w, h = mr.applySimplify(p, w, h, nil)
 
-    if meshRoad.widthClamp and not closed then
-        local narrowed
-        w, narrowed   = mr.clampWidthsToRadius(p, w, closed)
-        note.narrowed = narrowed
-    end
+    if meshRoad.widthClamp and not closed then w = mr.clampWidthsToRadius(p, w, closed) end
 
     local tangents = mr.ringTangents(p, mr.computeTangents(p))
     local dists    = mr.cumulativeDistances(p)
@@ -2006,10 +2026,8 @@ function mr.prepareMeshRoad(spl)
         for i = 1, #p do offsets[i] = w[i] / 2.0 end
         local forced = nil
         if meshRoad.forceMiterRings and mrState.mitres and #mrState.mitres > 0 then
-            if not forced then
-                forced = {}
-                for i = 1, #p do forced[i] = false end
-            end
+            forced = {}
+            for i = 1, #p do forced[i] = false end
             for k = 1, #mrState.mitres do
                 local mp          = mrState.mitres[k][1]
                 local best, bestD = nil, meshRoad.miterMatchDist
@@ -2030,7 +2048,6 @@ function mr.prepareMeshRoad(spl)
         local keep = mr.nonFoldingKeep(p, tangents, offsets, closed, forced,
                                     meshRoad.minEdgeAdvanceFrac)
         if #keep > 2 and #keep < #p then
-            note.foldDropped         = #p - #keep
             local np, nw, nh, nt, nd = {}, {}, {}, {}, {}
             for k, i in ipairs(keep) do
                 np[k], nw[k], nh[k], nt[k], nd[k] = p[i], w[i], h[i], tangents[i], dists[i]
@@ -2039,7 +2056,7 @@ function mr.prepareMeshRoad(spl)
         end
     end
 
-    return p, w, h, tangents, dists, closed, note
+    return p, w, h, tangents, dists, closed
 end
 
 -- =============================================================================
@@ -2087,25 +2104,315 @@ local function tileOf(v)
     return mat, su, sv, st
 end
 
+function mr.dropStations(path, pathW, pathH, tangents, dists, caps, drops, total)
+    local edges = Drops.dropEdges(drops)
+    if total then
+        for k, s in ipairs(edges) do edges[k] = s % total end
+        table.sort(edges)
+    end
+    for _, s in ipairs(edges) do
+        local n    = #path
+        local done = false
+        for i = 1, n - 1 do
+            if dists[i] + 0.02 < s and s < dists[i + 1] - 0.02 and not caps[i] and not caps[i + 1] then
+                local t = (s - dists[i]) / (dists[i + 1] - dists[i])
+                table.insert(path, i + 1, path[i] + (path[i + 1] - path[i]) * t)
+                table.insert(pathW, i + 1, pathW[i] + (pathW[i + 1] - pathW[i]) * t)
+                table.insert(pathH, i + 1, pathH[i] + (pathH[i + 1] - pathH[i]) * t)
+                table.insert(tangents, i + 1, (tangents[i] + (tangents[i + 1] - tangents[i]) * t):normalized())
+                table.insert(dists, i + 1, s)
+                table.insert(caps, i + 1, false)
+                done = true
+                break
+            end
+        end
+        if not done and total and dists[n] + 0.02 < s and s < total - 0.02 then
+            local t         = (s - dists[n]) / (total - dists[n])
+            path[n + 1]     = path[n] + (path[1] - path[n]) * t
+            pathW[n + 1]    = pathW[n] + (pathW[1] - pathW[n]) * t
+            pathH[n + 1]    = pathH[n] + (pathH[1] - pathH[n]) * t
+            tangents[n + 1] = (tangents[n] + (tangents[1] - tangents[n]) * t):normalized()
+            dists[n + 1]    = s
+            caps[n + 1]     = false
+        end
+    end
+end
+
+function mr.ringCap(stations, np, nc, sm)
+    local loops = {}
+    for k, c in ipairs({1, nc}) do
+        local pts, area = {}, 0.0
+        for i = 1, np do
+            local q = stations[i].top[c]
+            if q and (#pts == 0 or C.flat(q - pts[#pts]):length() > 1e-3) then pts[#pts + 1] = q end
+        end
+        if #pts > 3 and C.flat(pts[1] - pts[#pts]):length() < 1e-3 then pts[#pts] = nil end
+        for i = 1, #pts do
+            local a, b = pts[i], pts[i % #pts + 1]
+            area       = area + a.x * b.y - b.x * a.y
+        end
+        loops[k] = {pts = pts, area = area}
+    end
+    local ring = (math.abs(loops[1].area) < math.abs(loops[2].area)) and loops[1] or loops[2]
+    local pts  = ring.pts
+    if #pts < 3 then return end
+    if ring.area < 0 then
+        local rev = {}
+        for i = #pts, 1, -1 do rev[#rev + 1] = pts[i] end
+        pts = rev
+    end
+    local P, idx = {}, {}
+    for i, q in ipairs(pts) do
+        P[i], idx[i] = {x = q.x, z = q.y}, i
+    end
+    local up, down = vec3(0, 0, 1), vec3(0, 0, -1)
+    Window.triFill(P, idx, {}, function(a, b, c)
+        local vs = {pts[a], pts[b], pts[c]}
+        local uv = {}
+        for k, v in ipairs(vs) do uv[k] = {walkUV(v.x, v.y)} end
+        emitFace(sm, vs, uv, up)
+        emitFace(sm, {vs[3], vs[2], vs[1]}, {uv[3], uv[2], uv[1]}, down)
+    end)
+end
+
+function mr.projectS(path, dists, closed, total, q)
+    local n                = #path
+    local best, bs, bi, bt = math.huge, 0.0, 1, 0.0
+    local f                = C.flat(q)
+    for i = 1, closed and n or (n - 1) do
+        local j    = (i % n) + 1
+        local a, b = C.flat(path[i]), C.flat(path[j])
+        local d    = b - a
+        local l2   = d:dot(d)
+        local t    = (l2 > 1e-12) and math.max(0.0, math.min(1.0, (f - a):dot(d) / l2)) or 0.0
+        local dd   = (a + d * t - f):length()
+        if dd < best then
+            local s1     = (j == 1) and total or dists[j]
+            best, bi, bt = dd, i, t
+            bs           = dists[i] + (s1 - dists[i]) * t
+        end
+    end
+    return bs, bi, bt, best
+end
+
+function mr.parkFit(path, pathW, tangents, dists, closed, total, d, sign)
+    local s, i, t = mr.projectS(path, dists, closed, total, d.parkO)
+    local j       = (i % #path) + 1
+    local p       = path[i] + (path[j] - path[i]) * t
+    local tn      = tangents[i] + (tangents[j] - tangents[i]) * t
+    if tn:length() < 1e-9 then tn = tangents[i] end
+    local fd  = vec3(-tn.y, tn.x, 0):normalized() * sign
+    local x   = C.flat(d.parkO - p):dot(fd)
+    local hw  = (pathW[i] + (pathW[j] - pathW[i]) * t) / 2.0
+    local gap = x - hw
+    if x <= 0.0 or gap > parkReach or (d.inward and d.inward:dot(fd) < 0.3) then return false end
+    local edge = p.z - Drops.dropValue(d, "depth")
+    if math.abs(d.farZ - edge) > parkGrade * (2.0 * hw + math.max(0.0, gap)) then return false end
+    local along = vec3(-fd.y, fd.x, 0)
+    for _, f in ipairs({-0.45, 0.0, 0.45}) do
+        local q = d.parkO + along * (f * Drops.dropValue(d, "len")) - fd * parkProbe
+        if terrainZ(q.x, q.y, d.farZ) > d.farZ + parkBury then return false end
+    end
+    d.at, d.shift, d.gap, d.side = s, 0.0, math.max(0.0, gap), "both"
+    return true
+end
+
+function mr.placeDrops(path, pathW, tangents, dists, closed, drops, sign)
+    local n     = #path
+    local total = dists[n] + (closed and (path[1] - path[n]):length() or 0.0)
+    local out   = {}
+    for _, e in ipairs(drops) do
+        local d = {}
+        for k, v in pairs(e) do d[k] = v end
+        if closed then d.total = total end
+        if e.pt then d.at, d.shift = (mr.projectS(path, dists, closed, total, e.pt)), e.fixShift or 0.0 end
+        if not e.park or mr.parkFit(path, pathW, tangents, dists, closed, total, d, sign) then out[#out + 1] = d end
+    end
+    return out, total
+end
+
+function mr.parkWiden(path, pathW, tangents, dists, drops, sign)
+    for i = 1, #path do
+        local g = 0.0
+        for _, e in ipairs(drops) do
+            if e.gap and e.gap > 0.0 then g = math.max(g, e.gap * Drops.dropAlong(e, dists[i])) end
+        end
+        if g > 0.0 then
+            local tn = tangents[i]
+            path[i]  = path[i] + vec3(-tn.y, tn.x, 0) * (sign * g / 2.0)
+            pathW[i] = pathW[i] + g
+        end
+    end
+end
+
+function mr.dropLow(drops, sign, s, x, hw, ref)
+    local best, park, pw = 0.0, nil, 0.0
+    for _, e in ipairs(drops) do
+        local w = Drops.dropAlong(e, s)
+        if w > 0.0 then
+            if e.farZ then
+                local a = (hw > 1e-9) and math.max(0.0, math.min(1.0, (x * sign + hw) / (2.0 * hw))) or 0.0
+                local v = (1.0 - a) * Drops.dropValue(e, "depth") + a * (ref - e.farZ)
+                if w > pw then park, pw = v * w, w end
+            else
+                local d = Drops.dropValue(e, "depth") * w * Drops.dropAcross(e, x, hw, sign)
+                if d > best then best = d end
+            end
+        end
+    end
+    return park or best
+end
+
+function mr.dropSub(subs, tex)
+    local hit = subs[tex]
+    if hit == nil then
+        local st = mr.styleFor(tex, "walk")
+        if st and st.material then
+            local su, sv = mr.styleScale(st, st.material)
+            hit          = {sm = mr.tag(newSubmesh(st.material), st, su, sv), su = su, sv = sv}
+        else
+            hit = false
+        end
+        subs[tex] = hit
+    end
+    if not hit then return nil end
+    return hit.sm, hit.su, hit.sv
+end
+
+function mr.dropMid(drops, s)
+    for _, e in ipairs(drops) do
+        if e.mid and Drops.dropIn(e, s) then return e.mid end
+    end
+    return nil
+end
+
+function mr.dropAt(drops, sign, s, x, hw)
+    local best, tex = 0.0, nil
+    for _, e in ipairs(drops) do
+        local w = Drops.dropAlong(e, s) * Drops.dropAcross(e, x, hw, sign)
+        if w > 0.0 then
+            local d = Drops.dropValue(e, "depth") * w
+            if d > best then best = d end
+            tex = tex or e.tex
+        end
+    end
+    return best, tex
+end
+
+function mr.faceLine(stations, c, origin, u, n, reach)
+    local all = {}
+    for _, st in ipairs(stations) do
+        if st.bot[c] and st.top[c] then all[#all + 1] = st end
+    end
+    local near, nd = nil, math.huge
+    for k, st in ipairs(all) do
+        local p = Window.faceP(st, c, origin.z)
+        local d = vec3(p.x - origin.x, p.y - origin.y, 0):length()
+        if d < nd then near, nd = k, d end
+    end
+    if not near then return nil end
+    local function within(k)
+        local p = Window.faceP(all[k], c, origin.z)
+        return vec3(p.x - origin.x, p.y - origin.y, 0):length() <= reach
+    end
+    local a, b = near, near
+    while a > 1 and within(a - 1) do a = a - 1 end
+    while b < #all and within(b + 1) do b = b + 1 end
+    a, b          = math.max(1, a - 1), math.min(#all, b + 1)
+    local seg, xs = {}, {}
+    for k = a, b do
+        seg[#seg + 1] = all[k]
+        xs[#xs + 1]   = (Window.faceP(all[k], c, origin.z) - origin):dot(u)
+    end
+    if #seg < 2 then return nil end
+    local ss = {}
+    for k, st in ipairs(seg) do
+        local p, q = st.bot[c], st.top[c]
+        ss[k]      = {p.x, p.y, p.z, q.x - p.x, q.y - p.y, q.z - p.z}
+    end
+    local ox, oy, oz = origin.x, origin.y, origin.z
+    local ux, uy, uz = u.x, u.y, u.z
+    return function(x, z)
+        local best, bt                     = math.huge, 0.0
+        local ax0, ay0, az0, bx0, by0, bz0 = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        for k = 1, #ss - 1 do
+            local s1, s2     = ss[k], ss[k + 1]
+            local f1         = (math.abs(s1[6]) > 1e-9) and ((z - s1[3]) / s1[6]) or 0.0
+            local f2         = (math.abs(s2[6]) > 1e-9) and ((z - s2[3]) / s2[6]) or 0.0
+            local ax, ay, az = s1[1] + s1[4] * f1, s1[2] + s1[5] * f1, s1[3] + s1[6] * f1
+            local bx, by, bz = s2[1] + s2[4] * f2, s2[2] + s2[5] * f2, s2[3] + s2[6] * f2
+            local a          = (ax - ox) * ux + (ay - oy) * uy + (az - oz) * uz
+            local b          = (bx - ox) * ux + (by - oy) * uy + (bz - oz) * uz
+            local t          = (math.abs(b - a) > 1e-9) and (x - a) / (b - a) or 0.0
+            local miss       = (t < 0.0) and -t * math.abs(b - a) or (t > 1.0) and (t - 1.0) * math.abs(b - a) or 0.0
+            if miss < best then
+                best, bt                     = miss, t
+                ax0, ay0, az0, bx0, by0, bz0 = ax, ay, az, bx, by, bz
+            end
+        end
+        local tc     = math.max(0.0, math.min(1.0, bt))
+        local q      = vec3(ax0 + (bx0 - ax0) * tc, ay0 + (by0 - ay0) * tc, az0 + (bz0 - az0) * tc)
+        local dx, dy = bx0 - ax0, by0 - ay0
+        local dl     = math.sqrt(dx * dx + dy * dy)
+        local m      = n
+        if dl > 1e-9 then m = vec3(-dy / dl, dx / dl, 0) end
+        if m:dot(n) < 0 then m = m * -1.0 end
+        return q, m
+    end, xs
+end
+
+function mr.pushOut(line, origin, n, x0, x1, z0, z1, xs)
+    local at = {}
+    for i = 0, 8 do at[#at + 1] = x0 + (x1 - x0) * i / 8 end
+    for _, x in ipairs(xs or {}) do
+        if x > x0 and x < x1 then at[#at + 1] = x end
+    end
+    local push = 0.0
+    for _, x in ipairs(at) do
+        for _, z in ipairs({z0, z1}) do
+            local q = line(x, z)
+            if q then push = math.max(push, (vec3(origin.x, origin.y, q.z) - q):dot(n)) end
+        end
+    end
+    return push
+end
+
+function mr.bend(sms, line, origin, u, n)
+    for _, sm in ipairs(sms) do
+        for i, v in ipairs(sm.verts) do
+            local x     = (v - origin):dot(u)
+            local off   = -(v - origin):dot(n)
+            local q, qn = line(x, v.z)
+            if q then
+                sm.verts[i]   = vec3(q.x, q.y, v.z) - qn * off
+                sm.normals[i] = qn * -1.0
+            end
+        end
+    end
+end
+
 local function buildRoadMesh(spl)
     mr.lastBuild  = nil
     local pts, ws = spl.points, spl.widths
     if #pts < 2 then return nil end
     mrState.vBase = (spl.building and spl.home) and (spl.home.z - pts[1].z) or 0.0
+    mrState.bkey  = spl.building
+    mrState.level = spl.level
 
     local isMesh = (spl.source == "meshroad")
-    local path, pathW, pathH, tangents, dists, isClosed, caps, note
+    local path, pathW, pathH, tangents, dists, isClosed, caps
+    local placed, dSign0
 
     local framed  = false
     local seam    = false
     local gateAt  = nil
     local winPlan = nil
     if isMesh then
-        local gates, gateDepths                             = Gate.resolve(spl)
-        local rawDepths                                     = spl.depths
-        spl.depths                                          = gateDepths
-        path, pathW, pathH, tangents, dists, isClosed, note = mr.prepareMeshRoad(spl)
-        spl.depths                                          = rawDepths
+        local gates, gateDepths                       = Gate.resolve(spl)
+        local rawDepths                               = spl.depths
+        spl.depths                                    = gateDepths
+        path, pathW, pathH, tangents, dists, isClosed = mr.prepareMeshRoad(spl)
+        spl.depths                                    = rawDepths
         if not path or #path < 2 then return nil end
         if isClosed and (gates or spl.windows or hasFeature(spl)) then
             local skip
@@ -2124,8 +2431,6 @@ local function buildRoadMesh(spl)
             if fp then
                 path, pathW, pathH, tangents, dists = fp, fw, fh, ft, fd
                 framed                              = true
-            elseif note then
-                note.endsTooShort = true
             end
         end
         if gates and not isClosed then
@@ -2134,7 +2439,7 @@ local function buildRoadMesh(spl)
         end
         if spl.windows and not isClosed then
             local cfg = spl.windows
-            local w = spl.walls
+            local w   = spl.walls
             if spl.covered and (spl.covered.right or spl.covered.left or spl.covered.start or spl.covered["end"] or #w.right > 0 or #w.left > 0
                                 or #w.start > 0 or #w["end"] > 0) then
                 cfg       = {}
@@ -2156,7 +2461,8 @@ local function buildRoadMesh(spl)
         for i = 1, #path do caps[i] = false end
     else
         mrState.up, mrState.turnScale = nil, 1.0
-        local sp, spW                 = smoothWidths(pts, ws, smoothing.segLen)
+        local loop                    = spl.closed or (spl.closed == nil and #pts >= 3 and (pts[1] - pts[#pts]):length() < paths.loopTol)
+        local sp, spW                 = smoothWidths(pts, ws, smoothing.segLen, nil, nil, nil, loop and #pts >= 4)
         path, pathW                   = sp, spW
         if #path < 2 then return nil end
 
@@ -2164,6 +2470,10 @@ local function buildRoadMesh(spl)
         if isClosed == nil then
             isClosed = #path >= 3
                               and (path[1] - path[#path]):length() < paths.loopTol
+        end
+        if isClosed and (path[1] - path[#path]):length() < paths.loopTol then
+            path[#path], pathW[#pathW] = nil, nil
+            while #path > 3 and (path[1] - path[#path]):length() < smoothing.segLen * 0.5 do path[#path], pathW[#pathW] = nil, nil end
         end
 
         local np   = #path
@@ -2220,9 +2530,19 @@ local function buildRoadMesh(spl)
         end
         pathH = {}
         for i = 1, #path do pathH[i] = curb.height end
+        if spl.drops and #spl.drops > 0 then
+            local total
+            dSign0        = Drops.roadSign(spl, spl.props or {road = "auto"})
+            placed, total = mr.placeDrops(path, pathW, tangents, dists, isClosed, spl.drops, dSign0)
+            mr.dropStations(path, pathW, pathH, tangents, dists, caps, placed, isClosed and total or nil)
+            mr.parkWiden(path, pathW, tangents, dists, placed, dSign0)
+        end
+        mr.dropLog[spl.id] = placed or {}
     end
 
-    local np = #path
+    local np    = #path
+    local drops = (not isMesh) and placed and #placed > 0 and placed or nil
+    local dSign = drops and dSign0 or 1
 
     local bodyW = {}
     for i = 1, np do
@@ -2263,7 +2583,6 @@ local function buildRoadMesh(spl)
                                  math.ceil(worst / meshRoad.walkSplitFoldDeg))
             local s   = spans[worstAt]
             walkFracs = mr.walkSplitFracs(walkBands, s[1], s[2], s[3], s[4])
-            if note then note.walkBands, note.walkFold = walkBands, worst end
         end
     end
 
@@ -2358,7 +2677,8 @@ local function buildRoadMesh(spl)
                 local q      = p + side * cols[k].x
                 local ground = (surfZ and surfZ[k]) or (overObjects and p.z) or terrainZ(q.x, q.y, p.z)
                 local base   = ground + S.zOffset + decal.lift
-                top[k]       = vec3(q.x, q.y, base - cols[k].drop)
+                local low    = drops and math.min(mr.dropLow(drops, dSign, dists[i], cols[k].x, hw, base - cols[k].drop), hgt - 0.02) or 0.0
+                top[k]       = vec3(q.x, q.y, base - cols[k].drop - low)
                 if cols[k].bottom then bot[k] = vec3(q.x, q.y, base - hgt) end
             end
         end
@@ -2369,6 +2689,7 @@ local function buildRoadMesh(spl)
                        gate = gateAt and gateAt[i] or nil}
     end
 
+    if not isMesh and smoothing.pinch then mr.pinch(stations, tangents, nc) end
     mr.lastBuild = {stations = stations, closed = isClosed, isMesh = isMesh, seam = seam}
 
     local segCount = isClosed and np or (np - 1)
@@ -2380,6 +2701,7 @@ local function buildRoadMesh(spl)
     local roofM   = winPlan and Window.roofOf(winPlan.cfg, role)
     local topSegs = (isMesh and (spl.noTop or (roofM and not roofM.part))) and 0 or segCount
 
+    local dropSubs = {}
     for i = 1, topSegs do
         local A, B       = stations[i], stations[(i % np) + 1]
         local sA         = A.s
@@ -2391,8 +2713,18 @@ local function buildRoadMesh(spl)
             local kind      = A.cols[c].kind or "curbtop"
             local frameWalk = inZone and kind == "walk"
             local sm        = (kind == "walk" and not frameWalk) and smWalk or smCurb
-            local xa, xb    = A.cols[c].x, A.cols[c + 1].x
-            local xa2, xb2  = B.cols[c].x, B.cols[c + 1].x
+            local dropTex   = nil
+            if drops then
+                local la, ta = mr.dropAt(drops, dSign, dists[i], A.cols[c].x, A.hw)
+                local lb, tb = mr.dropAt(drops, dSign, dists[i], A.cols[c + 1].x, A.hw)
+                local lc, tc = mr.dropAt(drops, dSign, dists[(i % np) + 1], B.cols[c].x, B.hw)
+                local ld, td = mr.dropAt(drops, dSign, dists[(i % np) + 1], B.cols[c + 1].x, B.hw)
+                if la > 0 and lb > 0 and lc > 0 and ld > 0 then dropTex = ta or tb or tc or td end
+                local ma = kind == "walk" and mr.dropMid(drops, dists[i])
+                if ma and mr.dropMid(drops, dists[(i % np) + 1]) == ma then dropTex = ma end
+            end
+            local xa, xb   = A.cols[c].x, A.cols[c + 1].x
+            local xa2, xb2 = B.cols[c].x, B.cols[c + 1].x
 
             local uvA1, uvA2, uvB2, uvB1
             if frameWalk then
@@ -2455,6 +2787,10 @@ local function buildRoadMesh(spl)
                 for _, t in ipairs(mr.frameTris(e)) do
                     emitFace(sm, {vq[t[1]], vq[t[2]], vq[t[3]]}, {uq[t[1]], uq[t[2]], uq[t[3]]}, want)
                 end
+            elseif dropTex and mr.dropSub(dropSubs, dropTex) then
+                local dm, du, dv = mr.dropSub(dropSubs, dropTex)
+                pushQuad(dm, A.top[c], A.top[c + 1], B.top[c + 1], B.top[c], {sA / du, A.cols[c].x / dv}, {sA / du, A.cols[c + 1].x / dv},
+                         {sB / du, B.cols[c + 1].x / dv}, {sB / du, B.cols[c].x / dv}, want)
             else
                 pushQuad(sm, A.top[c], A.top[c + 1], B.top[c + 1], B.top[c],
                          uvA1, uvA2, uvB2, uvB1, want)
@@ -2492,7 +2828,8 @@ local function buildRoadMesh(spl)
     local winTaken = winCtx and Window.sides(winPlan, stations, winCtx) or nil
     local winEnds  = winCtx and not seam and {[1] = Window.endFace(winPlan, stations, winCtx, 1, -1),
                                  [np] = Window.endFace(winPlan, stations, winCtx, np, 1)} or {}
-    if winPlan then Window.report(spl.srcIds or {spl.id}, winPlan, Window.encode(spl.windows)) end
+    if winCtx and not seam then Window.voids(winPlan, stations, winCtx) end
+    if winPlan and not spl.windows.lod then Window.report(spl.srcIds or {spl.id}, winPlan, Window.encode(spl.windows)) end
 
     local function at(st, c, depth)
         if not depth then return st.bot[c] end
@@ -2777,17 +3114,19 @@ local function buildRoadMesh(spl)
     end
 
     local roofMat, roofTile = nil, nil
+    local eave              = nil
     if roofM then
-        local st  = mr.styleFor(roofM.mat, "roof")
-        local mat = st and st.material
-        roofMat   = mat or smWalk.material
-        roofTile  = mat and {mr.styleScale(st, mat)} or {mr.walkScale()}
-        local tex = Window.modValue(roofM, "tex")
-        roofTile  = {roofTile[1] * tex, roofTile[2] * tex, roofM.turn, mat and st or mr.walkStyle()}
+        local st         = mr.styleFor(roofM.mat, "roof")
+        local mat        = st and st.material
+        roofMat          = mat or smWalk.material
+        roofTile         = mat and {mr.styleScale(st, mat)} or {mr.walkScale()}
+        local tex        = Window.modValue(roofM, "tex")
+        roofTile         = {roofTile[1] * tex, roofTile[2] * tex, roofM.turn, mat and st or mr.walkStyle()}
         local grow, lift = Ornament.border(winPlan.cfg, role)
         local gutter     = {}
         for _, f in ipairs(Window.faceKeys) do gutter[f] = Window.modAt(winPlan.cfg, "gutter", f, role) or nil end
         if next(gutter) == nil then gutter = nil end
+        eave = Roof.under(roofM, stations, {nc = nc, np = np, tangents = tangents, grow = grow, lift = lift, cut = spl.cut})
         Roof.build(roofM, stations, {nc = nc, np = np, tangents = tangents, emit = emitFace, curbU = curbU, curbFaceV = curbFaceV, grow = grow, lift = lift, cut = spl.cut,
             gutter = gutter,
             gutterSm = function()
@@ -2817,30 +3156,71 @@ local function buildRoadMesh(spl)
             end})
     end
 
+    if isMesh and (isClosed or seam) and spl.building and role.roof and not spl.noTop and not roofM then mr.ringCap(stations, np, nc, smWalk) end
+
     local out = {}
     if #smCurb.faces > 0 then out[#out + 1] = smCurb end
     if #smWalk.faces > 0 then out[#out + 1] = smWalk end
-    local mats = {}
-    for mat in pairs(winSubs or {}) do mats[#mats + 1] = mat end
-    table.sort(mats)
+    local dropKeys = tableKeysSorted(dropSubs)
+    for _, k in ipairs(dropKeys) do
+        if #dropSubs[k].sm.faces > 0 then out[#out + 1] = dropSubs[k].sm end
+    end
+    local mats = tableKeysSorted(winSubs or {})
     for _, mat in ipairs(mats) do
         if winSubs[mat] ~= smCurb and winSubs[mat] ~= smWalk and #winSubs[mat].faces > 0 then out[#out + 1] = winSubs[mat] end
     end
+    if isMesh and spl.parkSig and spl.parkProbe then
+        local list = {}
+        for _, pl in ipairs(winPlan and winPlan.placed or {}) do
+            if pl.row and pl.row.park and not pl.gone and pl.width and pl.inward and pl.inward:length() > 1e-9 then
+                list[#list + 1] = {o = vec3(pl.origin.x, pl.origin.y, pl.origin.z), w = pl.width, inward = pl.inward:normalized()}
+            end
+        end
+        mr.parks[spl.id] = {sig = spl.parkSig, list = list}
+    end
     if winPlan then
         local ctx = {nc = nc, np = np, tangents = tangents, role = role, under = spl.under, base = spl.home and spl.home.z, roofMat = roofM and not roofM.part and roofMat or nil,
-                     roofTile = roofTile, tileOf = tileOf}
+                     roofTile = roofTile, tileOf = tileOf, eave = eave}
         for _, pl in ipairs(winPlan.placed or {}) do pl.push, pl.front, pl.facing = nil, nil, nil end
         local trims = Ornament.build(winPlan, stations, ctx)
         for _, pl in ipairs(winPlan.placed or {}) do
-            local on = Window.modAt(winPlan.cfg, pl.row.at and "doors" or "windows", pl.face)
+            local on  = Window.modAt(winPlan.cfg, pl.row.at and "doors" or "windows", pl.face)
             local dae = pl.dae or pl.row.dae
             local m   = on and dae and not pl.gone and Modules.model(dae)
             if m then
-                local inward = pl.facing and pl.facing * -1.0 or pl.inward
-                local spot   = pl.facing and (pl.front + inward * winPlan.sink[pl.face]) or (pl.origin + pl.inward * (winPlan.sink[pl.face] - (pl.push or 0.0)))
+                local c    = (pl.face == "right" and 1) or (pl.face == "left" and nc) or nil
+                local side = c and not pl.facing and pl.along and pl.along:length() > 1e-9
+                local dir  = pl.inward
+                if side then
+                    local u = pl.along:normalized()
+                    dir     = vec3(-u.y, u.x, 0)
+                    if dir:dot(pl.inward) < 0 then dir = dir * -1.0 end
+                end
+                local inward   = pl.facing and pl.facing * -1.0 or dir
+                local line, xs = nil, nil
+                if side then line, xs = mr.faceLine(stations, c, pl.origin, pl.along:normalized(), dir, math.max(m.hi.x - m.lo.x, m.hi.z - m.lo.z) + 1.0) end
+                local bend     = line and Modules.onFace(dae)
+                if bend then
+                    local sgn  = pl.along:normalized():dot(dir:normalized():cross(vec3(0, 0, 1)))
+                    local cuts = {}
+                    for _, x in ipairs(xs) do cuts[#cuts + 1] = (m.cx or 0.0) + x * sgn end
+                    local cm     = Modules.cutAt(m, "x", cuts)
+                    cm.cx, cm.pz = m.cx, m.pz
+                    m            = cm
+                end
+                local sink   = (pl.flat or Modules.onFace(dae)) and 0.0 or pl.sink or winPlan.sink[pl.face]
+                local fit    = 0.0
+                if line and not bend then
+                    local x0, x1 = m.lo.x - (m.cx or 0.0), m.hi.x - (m.cx or 0.0)
+                    fit          = mr.pushOut(line, pl.origin, dir, math.min(x0, -x1), math.max(x1, -x0), pl.origin.z, pl.origin.z + (pl.height or 0.0), xs)
+                end
+                local spot   = pl.facing and (pl.front + inward * sink) or (pl.origin + dir * (sink - (pl.push or 0.0) - fit))
                 spot         = spot - vec3(0, 0, Modules.sill(dae))
-                for _, sm in ipairs(Modules.place(m, spot, inward)) do
+                local placed = Modules.place(m, spot, inward)
+                if bend then mr.bend(placed, line, pl.origin, pl.along:normalized(), dir) end
+                for _, sm in ipairs(placed) do
                     sm.kind, sm.slot, sm.fi = pl.row.at and "doors" or "windows", pl.slot, pl.fi
+                    sm.read, sm.legacy      = pl.read, pl.legacy
                     sm.along, sm.out        = pl.along, inward * -1.0
                     out[#out + 1]           = sm
                 end
@@ -2849,7 +3229,7 @@ local function buildRoadMesh(spl)
         for _, sm in ipairs(trims) do out[#out + 1] = sm end
     end
     if #out == 0 then return nil end
-    return mr.placeAll(out), nil, note
+    return mr.placeAll(out)
 end
 
 -- =============================================================================
@@ -2873,6 +3253,7 @@ M.pushVert         = pushVert
 M.pushWall         = pushWall
 M.resolveStyle     = resolveStyle
 M.smoothPath       = smoothPath
+M.smoothWidths     = smoothWidths
 M.terrainZ         = terrainZ
 M.walkMaterialName = walkMaterialName
 M.mr               = mr

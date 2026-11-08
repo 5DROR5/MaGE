@@ -1,11 +1,12 @@
 -- =============================================================================
 -- MaGE - decal paths, junctions and traffic islands
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M = {}
 
+local C         = require("editor/mage/core/Common")
 local S         = require("editor/mage/config/Settings")
 local smoothing = S.smoothing
 local roundEnd  = S.roundEnd
@@ -14,9 +15,6 @@ local decal     = S.decal
 local fillet    = S.fillet
 local hairpin   = S.hairpin
 local island    = S.island
-
-local C     = require("editor/mage/core/Common")
-local clamp = C.clamp
 
 local G                = require("editor/mage/core/Geometry")
 local curbFaceV        = G.curbFaceV
@@ -1043,7 +1041,7 @@ local function filletBridge(pA, dA, wA, pB, dB, wB, spacing, magScale)
     local total = cum[#cum]
     if total < 1e-4 then return {} end
 
-    local stepsLen = math.floor(total / math.max(spacing, 1e-3) + 0.5)
+    local stepsLen = round(total / math.max(spacing, 1e-3))
     local stepsAng = math.ceil(turnTotal / math.max(fillet.maxTurnDeg, 0.1))
     local steps    = math.max(2, stepsLen, math.min(stepsAng, 200))
 
@@ -1138,8 +1136,8 @@ local function fanCorner(inner, nA, wA, nB, wB, sign, spacing, zA, zB)
     local steps = math.max(2, math.ceil(math.abs(math.deg(turn))
                                         / math.max(fillet.maxTurnDeg, 0.1)))
     steps = math.max(steps,
-                     math.floor(math.abs(turn) * math.max(wA, wB)
-                                / math.max(spacing, 1e-3) + 0.5), 2)
+                     round(math.abs(turn) * math.max(wA, wB)
+                                / math.max(spacing, 1e-3)), 2)
     steps = math.min(steps, 240)
 
     local capOk = (wB >= wA * math.cos(turn) - 1e-6)
@@ -1246,13 +1244,7 @@ local function clusterEndpoints(endpoints, tol)
     local parent = {}
     for i = 1, n do parent[i] = i end
 
-    local function find(a)
-        while parent[a] ~= a do
-            parent[a] = parent[parent[a]]
-            a         = parent[a]
-        end
-        return a
-    end
+    local function find(a) return C.rootOf(parent, a) end
 
     for i = 1, n do
         for j = i + 1, n do
@@ -1499,8 +1491,10 @@ local function mergeJunctions(roads)
 
     local endpoints = {}
     for i, p in ipairs(prepared) do
-        endpoints[#endpoints + 1] = {road = i, e = 0, pos = p.pts[1]}
-        endpoints[#endpoints + 1] = {road = i, e = 1, pos = p.pts[#p.pts]}
+        if #p.pts < 3 or (p.pts[1] - p.pts[#p.pts]):length() >= paths.loopTol then
+            endpoints[#endpoints + 1] = {road = i, e = 0, pos = p.pts[1]}
+            endpoints[#endpoints + 1] = {road = i, e = 1, pos = p.pts[#p.pts]}
+        end
     end
 
     local partner = {}
@@ -1619,9 +1613,19 @@ local function mergeJunctions(roads)
 
             outP, outW, outT = weldShortSegments(outP, outW, outT, paths.minSpacing, isCycle)
 
-            local base   = segs[1].src
+            local base  = segs[1].src
+            local props = base.props
+            if props and chain[1].rev and (props.road == "right" or props.road == "left") then
+                props = {road = (props.road == "right") and "left" or "right", flip = props.flip, cross = props.cross, park = props.park}
+            end
             local srcIds = {}
-            for _, sg in ipairs(segs) do srcIds[#srcIds + 1] = sg.src.id end
+            local drops  = {}
+            local fixes  = {}
+            for _, sg in ipairs(segs) do
+                srcIds[#srcIds + 1] = sg.src.id
+                for _, e in ipairs(sg.src.drops or {}) do drops[#drops + 1] = e end
+                for _, e in ipairs(sg.src.fixes or {}) do fixes[#fixes + 1] = e end
+            end
             out[#out + 1] = {
                 id          = base.id, name = base.name, persistentId = base.persistentId,
                 srcIds      = srcIds,
@@ -1631,6 +1635,9 @@ local function mergeJunctions(roads)
                 overObjects = base.overObjects,
                 overSurface = base.overSurface,
                 curbDims    = base.curbDims,
+                props       = props,
+                drops       = (#drops > 0) and drops or nil,
+                fixes       = (#fixes > 0) and fixes or nil,
                 merged      = #segs,
             }
         end
@@ -1688,7 +1695,7 @@ local function buildIslandMesh(isl)
     local smCurb  = mr.tagCurb(newSubmesh(curbMat))
     local smWalk  = mr.tagWalk(newSubmesh(walkMat or curbMat))
 
-    local overObjects = isl.overObjects and true or false
+    local overObjects   = isl.overObjects and true or false
     local surfZ, lo, hi = nil, math.huge, -math.huge
     if isl.overSurface then
         local hint = 0.0

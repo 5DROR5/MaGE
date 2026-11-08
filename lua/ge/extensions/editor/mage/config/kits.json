@@ -1,0 +1,877 @@
+{
+ "version": 1,
+ "types": [
+  {
+   "key": "rural",
+   "label": "rural"
+  },
+  {
+   "key": "residential",
+   "label": "residential"
+  },
+  {
+   "key": "commercial",
+   "label": "commercial"
+  },
+  {
+   "key": "industrial",
+   "label": "industrial"
+  },
+  {
+   "key": "highrise",
+   "label": "high-rise"
+  }
+ ],
+ "kits": {
+  "residential": {
+   "type": "residential",
+   "floors": [
+    2,
+    5
+   ],
+   "floor": [
+    2.9,
+    3.3
+   ],
+   "length": [
+    8,
+    18
+   ],
+   "front": [
+    6,
+    10
+   ],
+   "width": [
+    9,
+    14
+   ],
+   "walls": [
+    "van:m_plaster_float",
+    "van:m_plaster_worn_01",
+    "van:stucco1_white",
+    "van:m_stucco_white",
+    "van:italy_bld_concrete",
+    "van:italy_bld_old_concrete",
+    "van:m_plaster_float",
+    "van:m_plaster_worn_01",
+    "van:stucco1_white",
+    "van:m_stucco_white",
+    "van:italy_bld_concrete",
+    "van:italy_bld_old_concrete",
+    "van:eca_bld_bricks",
+    "van:brick_plain",
+    "van:eca_bld_bricks_painted",
+    "van:italy_bld_old_bricks",
+    "van:eca_bld_woodcladding_new",
+    "van:weatherboards",
+    "van:eca_bld_stone_clean",
+    "van:it_stone_wall"
+   ],
+   "ground": [],
+   "bases": [
+    "van:stone_brick_regular",
+    "van:eca_bld_stone_clean",
+    "van:eca_bld_bricks",
+    "van:eca_bld_concrete"
+   ],
+   "trims": [
+    "van:stucco1_white",
+    "van:eca_bld_stone_clean",
+    "van:italy_bld_concrete"
+   ],
+   "windows": [
+    "pk:eca01:90x135",
+    "pk:eca03:90x135",
+    "pk:eca04:90x135",
+    "pk:it01:99x154",
+    "pk:it02:98x154",
+    "pk:it03:98x154",
+    "pk:it08:98x155",
+    "pk:it18:99x155",
+    "pk:it19:98x155",
+    "pk:it20:99x154",
+    "pk:it21:99x154",
+    "pk:it09:58x129",
+    "pk:it10:58x129",
+    "pk:it11:58x129",
+    "pk:r9:83x135",
+    "pk:r16:103x167",
+    "pk:r17:117x192",
+    "pk:r32:101x172",
+    "pk:r50:77x178",
+    "pk:p4:99x131",
+    "pk:p5:99x131",
+    "pk:p6:99x137",
+    "pk:p7:99x137",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_open_129x181.dae",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_ajar_129x179.dae",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_plain_110x160.dae",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_small_69x125.dae"
+   ],
+   "french": [
+    "pk:it12:90x215",
+    "pk:it13:90x215",
+    "pk:it14:90x215",
+    "pk:it15:90x215",
+    "pk:it16:89x215",
+    "pk:it17:89x215",
+    "pk:p2:106x224",
+    "pk:p3:108x224",
+    "pk:r36:150x210",
+    "pk:r39:148x210",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_tall_119x220.dae"
+   ],
+   "arched": [
+    "pk:it01r:99x154",
+    "pk:it02r:98x154",
+    "pk:it09r:58x129",
+    "pk:eca02:89x133"
+   ],
+   "doors": [
+    "pk:eca07:84x211",
+    "pk:eca08:93x211",
+    "pk:eca09:93x211",
+    "pk:eca10:85x188",
+    "pk:eca12:84x188",
+    "pk:it12d:90x215",
+    "pk:it13d:90x215",
+    "pk:it14d:90x215",
+    "pk:it15d:90x215",
+    "pk:it16d:89x215",
+    "pk:it17d:89x215",
+    "pk:p2d:106x224",
+    "pk:p3d:108x224",
+    "pk:r71:93x216",
+    "pk:r44:102x237",
+    "pk:r58:104x213",
+    "pk:r59:108x216"
+   ],
+   "shop": [
+    "pk:q2:146x267",
+    "pk:r20:263x235",
+    "pk:r54:210x215",
+    "pk:eca14:137x188",
+    "pk:it12:90x215",
+    "pk:it13:90x215"
+   ],
+   "park": [
+    "pk:r85:259x259",
+    "pk:r87:250x259",
+    "pk:r88:259x259",
+    "pk:r89:258x259",
+    "pk:l1:225x200"
+   ],
+   "frames": [
+    "0",
+    "wood",
+    "concrete",
+    "stone"
+   ],
+   "forms": [
+    "",
+    "sill",
+    "lintel",
+    "keystone"
+   ],
+   "wallColors": [
+    "f2efe8",
+    "e8dcc4",
+    "ecd9b0",
+    "e8c77a",
+    "eab7a6",
+    "d9d2c2",
+    "c9d6df",
+    "b9c8e6",
+    "9fd6c4",
+    "d7d8c6",
+    "f0e2a0",
+    "e6b98a"
+   ],
+   "accentColors": [
+    "ffffff",
+    "f4efe2",
+    "e2dccd",
+    "d8d2c4"
+   ],
+   "roofs": [
+    "flat",
+    "flat",
+    "flat",
+    "flat",
+    "flat",
+    "gable",
+    "gable",
+    "gable",
+    "hip",
+    "hip"
+   ],
+   "roofMats": [
+    "bat:m_roof_slates_square_bat:1",
+    "bat:m_roof_slates_rounded_bat:1",
+    "mat:italy_bld_roof_tiles:1"
+   ],
+   "pitch": [
+    25,
+    40
+   ],
+   "extras": {
+    "ac": 0.5,
+    "dish": 0.2,
+    "flowers": 0.2,
+    "stairs": 0.4,
+    "plinth": 0.05,
+    "course": 0.6,
+    "corner": 0.35,
+    "roofborder": 0.8,
+    "roofac": 0.3,
+    "roofdish": 0.2,
+    "gutter": 0.4,
+    "pipe": 0.3,
+    "french": 0.25,
+    "arch": 0.15,
+    "corbel": 0.2,
+    "awning": 0.5
+   },
+   "chance": {
+    "street": 0.5,
+    "parking": 0.45,
+    "through": 0.1,
+    "wing": 0.25,
+    "round": 0.03,
+    "bays": 0.25,
+    "shop": 0.15,
+    "setback": 0.0,
+    "mixed": 0.0,
+    "narrow": 0.04,
+    "short": 0.04
+   }
+  },
+  "commercial": {
+   "type": "commercial",
+   "floors": [
+    2,
+    5
+   ],
+   "floor": [
+    3.0,
+    3.5
+   ],
+   "length": [
+    10,
+    24
+   ],
+   "front": [
+    7,
+    14
+   ],
+   "width": [
+    10,
+    16
+   ],
+   "walls": [
+    "van:eca_bld_bricks",
+    "van:brick_plain",
+    "van:eca_bld_bricks_painted",
+    "van:italy_bld_old_bricks",
+    "van:eca_bld_bricks",
+    "van:brick_plain",
+    "van:eca_bld_bricks_painted",
+    "van:italy_bld_old_bricks",
+    "van:m_plaster_float",
+    "van:m_plaster_worn_01",
+    "van:stucco1_white",
+    "van:m_stucco_white",
+    "van:italy_bld_concrete",
+    "van:italy_bld_old_concrete",
+    "van:eca_bld_stone_clean",
+    "van:it_stone_wall"
+   ],
+   "ground": [],
+   "bases": [
+    "van:stone_brick_regular",
+    "van:eca_bld_stone_clean",
+    "van:eca_bld_bricks",
+    "van:eca_bld_concrete"
+   ],
+   "trims": [
+    "van:stucco1_white",
+    "van:eca_bld_stone_clean",
+    "van:italy_bld_concrete"
+   ],
+   "windows": [
+    "pk:eca01:90x135",
+    "pk:eca03:90x135",
+    "pk:eca11:101x188",
+    "pk:r16:103x167",
+    "pk:r17:117x192",
+    "pk:r32:101x172",
+    "pk:it01:99x154",
+    "pk:it08:98x155",
+    "pk:it18:99x155",
+    "pk:p4:99x131",
+    "pk:p6:99x137",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_open_129x181.dae",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_ajar_129x179.dae",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_plain_110x160.dae",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_small_69x125.dae"
+   ],
+   "french": [
+    "pk:it12:90x215",
+    "pk:it13:90x215",
+    "pk:it14:90x215",
+    "pk:it15:90x215",
+    "pk:it16:89x215",
+    "pk:it17:89x215",
+    "pk:p2:106x224",
+    "pk:p3:108x224",
+    "pk:r36:150x210",
+    "pk:r39:148x210",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_tall_119x220.dae"
+   ],
+   "arched": [
+    "pk:it01r:99x154",
+    "pk:it02r:98x154",
+    "pk:it09r:58x129",
+    "pk:eca02:89x133"
+   ],
+   "doors": [
+    "pk:q1:121x267",
+    "pk:q3:121x267",
+    "pk:k5:150x236",
+    "pk:k6:154x236",
+    "pk:r25:112x237",
+    "pk:r44:102x237",
+    "pk:r77:115x267",
+    "pk:eca13:133x269",
+    "pk:p11:99x213"
+   ],
+   "shop": [
+    "pk:q2:146x267",
+    "pk:r20:263x235",
+    "pk:r24:232x239",
+    "pk:r48:252x209",
+    "pk:r54:210x215",
+    "pk:r67:346x241",
+    "pk:r31:320x198",
+    "pk:k2:255x185",
+    "pk:eca14:137x188",
+    "pk:it12:90x215",
+    "pk:it13:90x215"
+   ],
+   "park": [
+    "pk:r85:259x259",
+    "pk:r87:250x259",
+    "pk:r88:259x259",
+    "pk:r89:258x259",
+    "pk:l1:225x200"
+   ],
+   "frames": [
+    "0",
+    "concrete",
+    "stone",
+    "metal"
+   ],
+   "forms": [
+    "",
+    "sill",
+    "lintel"
+   ],
+   "wallColors": [
+    "f2efe8",
+    "e8dcc4",
+    "ecd9b0",
+    "e8c77a",
+    "eab7a6",
+    "d9d2c2",
+    "c9d6df",
+    "b9c8e6",
+    "9fd6c4",
+    "d7d8c6",
+    "f0e2a0",
+    "e6b98a"
+   ],
+   "accentColors": [
+    "ffffff",
+    "f4efe2",
+    "e2dccd",
+    "d8d2c4"
+   ],
+   "roofs": [
+    "flat",
+    "flat",
+    "flat",
+    "flat",
+    "flat",
+    "flat",
+    "flat",
+    "flat",
+    "hip",
+    "gable"
+   ],
+   "roofMats": [
+    "bat:m_roof_slates_square_bat:1",
+    "bat:m_roof_slates_rounded_bat:1",
+    "mat:italy_bld_roof_tiles:1"
+   ],
+   "pitch": [
+    20,
+    35
+   ],
+   "extras": {
+    "awning": 0.6,
+    "roofborder": 0.9,
+    "corbel": 0.4,
+    "course": 0.6,
+    "corner": 0.3,
+    "ac": 0.45,
+    "roofac": 0.5,
+    "dish": 0.15,
+    "flowers": 0.1,
+    "french": 0.2,
+    "plinth": 0.05,
+    "pipe": 0.2
+   },
+   "chance": {
+    "street": 0.7,
+    "parking": 0.15,
+    "through": 0.15,
+    "wing": 0.15,
+    "round": 0.05,
+    "bays": 0.1,
+    "shop": 1.0,
+    "setback": 0.0,
+    "mixed": 0.0,
+    "narrow": 0.04,
+    "short": 0.04
+   }
+  },
+  "rural": {
+   "type": "rural",
+   "floors": [
+    1,
+    2
+   ],
+   "floor": [
+    2.7,
+    3.0
+   ],
+   "length": [
+    6,
+    13
+   ],
+   "width": [
+    5,
+    9
+   ],
+   "walls": [
+    "van:eca_bld_woodcladding_new",
+    "van:weatherboards",
+    "van:eca_bld_woodcladding_new",
+    "van:weatherboards",
+    "van:eca_bld_stone_clean",
+    "van:it_stone_wall",
+    "van:m_plaster_float",
+    "van:m_plaster_worn_01"
+   ],
+   "ground": [],
+   "bases": [
+    "van:stone_brick_regular",
+    "van:eca_bld_stone_clean",
+    "van:eca_bld_bricks",
+    "van:eca_bld_concrete"
+   ],
+   "trims": [
+    "van:stucco1_white",
+    "van:eca_bld_stone_clean",
+    "van:italy_bld_concrete"
+   ],
+   "windows": [
+    "pk:eca01:90x135",
+    "pk:eca03:90x135",
+    "pk:eca04:90x135",
+    "pk:it09:58x129",
+    "pk:it10:58x129",
+    "pk:u1:76x135",
+    "pk:u2:76x135",
+    "pk:r9:83x135",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_plain_110x160.dae",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_small_69x125.dae"
+   ],
+   "doors": [
+    "pk:o1:90x180",
+    "pk:o2:90x180",
+    "pk:o3:90x180",
+    "pk:o4:90x180",
+    "pk:eca07:84x211",
+    "pk:eca08:93x211",
+    "pk:eca10:85x188",
+    "pk:d1:116x192"
+   ],
+   "park": [
+    "pk:o5:180x180",
+    "pk:r85:259x259",
+    "pk:r88:259x259"
+   ],
+   "frames": [
+    "0",
+    "wood",
+    "wood",
+    "concrete"
+   ],
+   "forms": [
+    "",
+    "sill"
+   ],
+   "wallColors": [
+    "f2efe8",
+    "e8dcc4",
+    "ecd9b0",
+    "e8c77a",
+    "eab7a6",
+    "d9d2c2",
+    "c9d6df",
+    "b9c8e6",
+    "9fd6c4",
+    "d7d8c6",
+    "f0e2a0",
+    "e6b98a"
+   ],
+   "accentColors": [
+    "ffffff",
+    "f4efe2",
+    "e2dccd",
+    "d8d2c4"
+   ],
+   "roofs": [
+    "gable",
+    "gable",
+    "gable",
+    "gable",
+    "gable",
+    "gable",
+    "hip",
+    "hip",
+    "shed"
+   ],
+   "roofMats": [
+    "bat:m_roof_slates_square_bat:1",
+    "bat:m_roof_slates_rounded_bat:1",
+    "van:moderncorrugated_tin",
+    "mat:italy_bld_roof_tiles:1"
+   ],
+   "pitch": [
+    28,
+    42
+   ],
+   "extras": {
+    "stairs": 0.3,
+    "gutter": 0.5,
+    "pipe": 0.3,
+    "flowers": 0.15,
+    "dish": 0.15,
+    "ac": 0.2,
+    "plinth": 0.05,
+    "corner": 0.4
+   },
+   "chance": {
+    "street": 0.0,
+    "parking": 0.25,
+    "through": 0.0,
+    "wing": 0.35,
+    "round": 0.0,
+    "bays": 0.0,
+    "shop": 0.0,
+    "setback": 0.0,
+    "mixed": 0.0,
+    "narrow": 0.04,
+    "short": 0.04
+   },
+   "shop": [],
+   "french": [],
+   "arched": []
+  },
+  "industrial": {
+   "type": "industrial",
+   "floors": [
+    1,
+    3
+   ],
+   "floor": [
+    4.0,
+    6.0
+   ],
+   "length": [
+    16,
+    36
+   ],
+   "width": [
+    12,
+    22
+   ],
+   "walls": [
+    "van:concrete_plain",
+    "van:ind_blockwall",
+    "van:ind_blockwall_painted",
+    "van:m_concrete_cinderblock_01",
+    "van:eca_bld_moderncorrugated_tin",
+    "van:eca_bld_moderncorrugated_tin_white",
+    "van:metal_galvanized",
+    "van:m_metal_claddedzinc",
+    "van:eca_bld_bricks"
+   ],
+   "ground": [],
+   "bases": [
+    "van:eca_bld_concrete"
+   ],
+   "trims": [],
+   "windows": [
+    "pk:m2:125x125",
+    "pk:k3:143x96",
+    "pk:n1:184x186",
+    "pk:n2:138x205",
+    "pk:eca14:137x188"
+   ],
+   "doors": [
+    "pk:eca13:133x269",
+    "pk:r57:128x238",
+    "pk:d1:116x192",
+    "pk:q1:121x267"
+   ],
+   "park": [
+    "pk:r85:259x259",
+    "pk:r87:250x259",
+    "pk:r88:259x259",
+    "pk:r89:258x259",
+    "pk:l1:225x200",
+    "pk:d2:309x384"
+   ],
+   "frames": [
+    "0",
+    "metal"
+   ],
+   "forms": [
+    ""
+   ],
+   "wallColors": [
+    "e8e8e8",
+    "c9c9c9",
+    "d8dde2",
+    "b8b8b0"
+   ],
+   "accentColors": [],
+   "roofs": [
+    "flat",
+    "flat",
+    "flat",
+    "flat",
+    "shed",
+    "shed",
+    "gable",
+    "gable",
+    "gable"
+   ],
+   "roofMats": [
+    "van:moderncorrugated_tin",
+    "bat:cladding_zinc_bat:2",
+    "van:corrugation"
+   ],
+   "pitch": [
+    8,
+    20
+   ],
+   "extras": {
+    "pipe": 0.6,
+    "roofac": 0.6,
+    "roofborder": 0.4,
+    "ac": 0.3
+   },
+   "chance": {
+    "street": 0.0,
+    "parking": 0.95,
+    "through": 0.25,
+    "wing": 0.3,
+    "round": 0.0,
+    "bays": 0.0,
+    "shop": 0.0,
+    "setback": 0.0,
+    "mixed": 0.0,
+    "narrow": 0.04,
+    "short": 0.04
+   },
+   "shop": [],
+   "french": [],
+   "arched": []
+  },
+  "highrise": {
+   "type": "highrise",
+   "floors": [
+    5,
+    20
+   ],
+   "floor": [
+    3.2,
+    3.2
+   ],
+   "length": [
+    12.8,
+    51.2
+   ],
+   "width": [
+    12.8,
+    25.6
+   ],
+   "walls": [
+    "fac:highrise_curtain",
+    "fac:highrise_grid",
+    "fac:highrise_panels",
+    "fac:highrise_sash",
+    "fac:highrise_brick",
+    "fac:highrise_glass",
+    "fac:highrise_metal_curtain",
+    "fac:highrise_metal_glass",
+    "fac:highrise_metal_grid",
+    "fac:highrise_plaster_windows",
+    "fac:highrise_plaster_panels",
+    "fac:highrise_plaster_sash",
+    "fac:highrise_plaster_brick",
+    "van:eca_bld_bricks",
+    "van:brick_plain",
+    "van:italy_bld_old_bricks",
+    "van:m_plaster_float",
+    "van:stucco1_white",
+    "van:eca_bld_stone_clean"
+   ],
+   "ground": [
+    "fac:highrise_shops",
+    "fac:highrise_metal_shops",
+    "fac:highrise_glass",
+    "fac:highrise_metal_glass",
+    "van:eca_bld_stone_clean",
+    "van:slabs_marble",
+    "van:stone_brick_regular",
+    "van:it_stone_wall"
+   ],
+   "windows": [
+    "pk:eca01:90x135",
+    "pk:eca03:90x135",
+    "pk:eca11:101x188",
+    "pk:r16:103x167",
+    "pk:r17:117x192",
+    "pk:r32:101x172",
+    "pk:it01:99x154",
+    "pk:it08:98x155",
+    "pk:it18:99x155",
+    "pk:p4:99x131",
+    "pk:p6:99x137"
+   ],
+   "doors": [
+    "pk:k5:150x236",
+    "pk:k6:154x236",
+    "pk:q3:121x267",
+    "pk:r77:115x267",
+    "pk:r73:132x307"
+   ],
+   "park": [
+    "pk:r85:259x259",
+    "pk:r87:250x259",
+    "pk:r88:259x259",
+    "pk:r89:258x259"
+   ],
+   "frames": [
+    "0",
+    "stone",
+    "concrete"
+   ],
+   "forms": [
+    "",
+    "sill",
+    "lintel",
+    "keystone"
+   ],
+   "roofs": [
+    "flat",
+    "flat",
+    "flat",
+    "flat",
+    "hip"
+   ],
+   "roofMats": [
+    "mat:italy_bld_roof_tiles:1",
+    "bat:m_roof_slates_rounded_bat:1"
+   ],
+   "pitch": [
+    18,
+    28
+   ],
+   "extras": {
+    "roofborder": 0.9,
+    "roofac": 0.8,
+    "roofdish": 0.5,
+    "balcony": 0.5
+   },
+   "chance": {
+    "parking": 0.3,
+    "wing": 0.35,
+    "through": 0.2,
+    "round": 0.0,
+    "bays": 0.0,
+    "shop": 1.0,
+    "setback": 0.15,
+    "mixed": 0.0,
+    "narrow": 0.0,
+    "short": 0.0
+   },
+   "bases": [
+    "van:eca_bld_stone_clean",
+    "van:stone_brick_regular",
+    "van:slabs_large",
+    "van:slabs_marble",
+    "van:stone_joins",
+    "van:it_stone_wall"
+   ],
+   "trims": [
+    "van:stucco1_white",
+    "van:eca_bld_stone_clean",
+    "van:italy_bld_concrete",
+    "van:slabs_marble",
+    "van:m_plaster_float"
+   ],
+   "shop": [],
+   "french": [
+    "pk:it12:90x215",
+    "pk:it13:90x215",
+    "pk:it14:90x215",
+    "pk:it15:90x215",
+    "pk:it16:89x215",
+    "pk:it17:89x215",
+    "pk:p2:106x224",
+    "pk:p3:108x224",
+    "pk:r36:150x210",
+    "pk:r39:148x210",
+    "/lua/ge/extensions/editor/mage/models/mage_win_shut_tall_119x220.dae"
+   ],
+   "arched": [
+    "pk:it01r:99x154",
+    "pk:it02r:98x154",
+    "pk:it09r:58x129",
+    "pk:eca02:89x133"
+   ],
+   "wallColors": [
+    "f2efe8",
+    "e8dcc4",
+    "ecd9b0",
+    "d9d2c2",
+    "c9d6df",
+    "d7d8c6",
+    "eab7a6",
+    "e6b98a"
+   ],
+   "accentColors": [
+    "ffffff",
+    "f4efe2",
+    "e2dccd",
+    "d8d2c4"
+   ]
+  }
+ }
+}

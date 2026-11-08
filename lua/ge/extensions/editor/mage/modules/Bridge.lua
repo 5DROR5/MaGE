@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - bridge walls
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -43,8 +43,7 @@ local fieldDefs = {
 }
 
 local function defaults()
-    local out = {}
-    for k, v in pairs(config.dimensions) do out[k] = v end
+    local out      = shallowcopy(config.dimensions)
     local styleCfg = G.getStyleCfg()
     local cfg      = styleCfg and styleCfg.bridge
     if type(cfg) == "table" then
@@ -68,7 +67,7 @@ local function layout(length, bp, loop)
         return {{0.0, half, rh, ph}, {half, length, ph, rh}}
     end
     local inner   = length - 2.0 * ramp
-    local n       = math.max(1, math.floor((inner + pillar) / (rail + pillar) + 0.5))
+    local n       = math.max(1, round((inner + pillar) / (rail + pillar)))
     local scale   = inner / (n * rail + (n - 1) * pillar)
     local railLen = rail * scale
     local pillLen = pillar * scale
@@ -104,7 +103,7 @@ feature.build = function(stations, dists, tangents, sm, np, dims)
     local bp    = dims or defaults()
     local s0    = dists[1]
     local knots = W.knotsFromPieces(layout(dists[np] - s0, bp, G.mr.lastBuild.seam))
-    local side  = math.floor((bp.sides or 0) + 0.5)
+    local side  = round(bp.sides or 0)
     W.build(stations, dists, tangents, sm, np, knots, bp.thickness, (side == 1) and "right" or (side == 2) and "left" or nil)
 end
 
@@ -114,7 +113,6 @@ G.registerFeature(feature)
 -- PUBLIC API
 -- =============================================================================
 
-M.feature  = feature
 M.defaults = defaults
 M.layout   = layout
 

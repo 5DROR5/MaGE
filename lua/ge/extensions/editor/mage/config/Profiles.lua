@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - trim sections taken from the Building Architect models (tools/trim_sections.lua)
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 

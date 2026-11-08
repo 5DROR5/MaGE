@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - MeshRoad gates
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -181,8 +181,6 @@ end
 -- APPLY
 -- =============================================================================
 
-local function lerp(a, b, t) return a + (b - a) * t end
-
 local function along(path)
     local s = {0.0}
     for i = 2, #path do s[i] = s[i - 1] + (path[i] - path[i - 1]):length() end
@@ -287,7 +285,7 @@ local function apply(resolved, spl, path, w, h, tan)
         add(math.max(sp.b - jambGap, sp.a), sp, false)
         add(sp.b, sp, true)
     end
-    for _, m in ipairs(marks) do m.q = math.floor(m.at * 1e9 + 0.5) end
+    for _, m in ipairs(marks) do m.q = round(m.at * 1e9) end
     table.sort(marks, function(x, y)
         if x.q ~= y.q then return x.q < y.q end
         return (x.sp and 1 or 0) < (y.sp and 1 or 0)
@@ -328,6 +326,7 @@ end
 -- =============================================================================
 
 M.styles       = styles
+M.isStyle      = isStyle
 M.defaultWidth = defaultWidth
 M.minWidth     = minWidth
 M.maxWidth     = maxWidth

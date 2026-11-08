@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - Map Geometry Engine
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -17,6 +17,8 @@ local buildArch = require('editor/mage/modules/BuildingArchitect')
 local batFix    = require('editor/mage/modules/BatFix')
 local building  = require('editor/mage/modules/Building')
 local town      = require('editor/mage/modules/Town')
+local store     = require('editor/mage/modules/Store')
+local kits      = require('editor/mage/modules/Kits')
 local exchange  = require('editor/mage/modules/Exchange')
 local modules   = require('editor/mage/core/Modules')
 local trims     = require('editor/mage/core/Trims')
@@ -62,7 +64,11 @@ local iconOf = {
     up           = "arrow_upward",
     down         = "arrow_downward",
     remove       = "delete",
-    sidewalks    = "roadSidewalkTransition",
+    zoomIn       = "zoom_in",
+    zoomOut      = "zoom_out",
+    zoomAll      = "zoom_out_map",
+    zoomPart     = "center_focus_strong",
+    sidewalks    = "mage.show_walk",
     meshes       = "create_road_mesh",
     buildings    = "domain",
     coverage     = "data_usage",
@@ -73,17 +79,30 @@ local iconOf = {
     pushWall     = "mage.push_wall",
     addUnit      = "mage.add_unit",
     movePart     = "open_with",
-    pickWorld    = "touch_app",
+    chooseTool   = "forest_select",
+    dropTool     = "play_for_work",
+    dropSideOf   = {road = "tb_arrow_left", both = "tb_width_wider", far = "tb_arrow_right", cancel = "highlight_off"},
+    placeTool    = "addListItem",
+    renderAgain  = "mage.render_again",
+    editNodes    = "mage.edit_nodes",
+    showBones    = "mage.show_skeleton",
+    pickOf       = {sidewalks = "mage.pick_walk", meshes = "mage.pick_wall", buildings = "mage.pick_building"},
+    bodyOf       = {sidewalks = "mage.show_walk", meshes = "mage.show_wall", buildings = "mage.show_building"},
+    dropOf       = {off = "mage.drop_near", road = "mage.drop_near", both = "mage.drop_both", far = "mage.drop_far", cancel = "highlight_off"},
     unpick       = "highlight_off",
     focus        = "center_focus_weak",
     multi        = "done_all",
     help         = "help_outline",
     saved        = "collections_bookmark",
     place        = "location_city",
+    objects      = "widgets",
     random       = "casino",
     turnLeft     = "rotate_left",
     turnRight    = "rotate_right",
     addRoads     = "add_location",
+    walkCity     = "directions_walk",
+    walkAlong    = "create_road_decal",
+    apply        = "done",
     fill         = "timeline",
     fillAll      = "public",
     exportBones  = "file_upload",
@@ -101,6 +120,11 @@ local iconOf = {
     door         = "mage.door_leaf",
     doorHole     = "mage.door_hole",
     backHall     = "mage.back_hall",
+    parking      = "local_parking",
+    parkThrough  = "swap_horiz",
+    flipRoad     = "swap_horiz",
+    parkLit      = "wb_sunny",
+    parkDark     = "brightness_3",
     winNone      = "mage.win_none",
     winHole      = "mage.win_hole",
     winGlass     = "mage.win_glass",
@@ -142,7 +166,15 @@ local iconOf = {
                     roofborder = "mage.roofborder", roof = "mage.roof_gable", gutter = "mage.gutter", ac = "ac_unit", dish = "satellite",
                     awning = "beach_access", flowers = "local_florist", pots = "nature", roofac = "toys", roofdish = "settings_input_antenna",
                     corbel = "vertical_align_top", pipe = "invert_colors"},
+    kitTypes     = {rural = "nature", residential = "home", commercial = "local_mall", industrial = "local_shipping", highrise = "location_city", other = "domain"},
+    kitSettings  = "settings",
+    newStyle     = "add_box",
 }
+
+setmetatable(iconOf.mods, {__index = function(_, k)
+    local it = modules.custom(k)
+    return it and (it.icon or "widgets") or nil
+end})
 
 consts.profileStyles = {
     walk   = {label = "sidewalk",       color = {0.45, 0.60, 0.80}, weight = 2},
@@ -376,9 +408,7 @@ local function textv(s, col)
 end
 
 local function tip(s)
-    if imgui.IsItemHovered() then
-        imgui.SetTooltip(rtl(s))
-    end
+    imgui.SetItemTooltip(rtl(s))
 end
 
 -- =============================================================================
@@ -463,7 +493,7 @@ local function loadConfigData()
     cfgPath = dir .. configName
 
     local data = readStyles(cfgPath)
-    if not data and not common.fileExists(cfgPath) then
+    if not data and not FS:fileExists(cfgPath) then
         local old = readStyles(dir .. common.legacyStyleFile)
         if old then
             data = old
@@ -491,6 +521,11 @@ local function loadConfigData()
     fieldOf.building = common.fieldName((axes.building or {}).field or (prefix .. "building"))
     fieldOf.over     = common.fieldName((axes.over or {}).field or (prefix .. "over"))
     fieldOf.curbdims = common.fieldName((axes.curbdims or {}).field or (prefix .. "curbdims"))
+    fieldOf.props    = common.fieldName((axes.props or {}).field or (prefix .. "props"))
+    fieldOf.drops    = common.fieldName((axes.drops or {}).field or (prefix .. "drops"))
+    fieldOf.dropfix  = common.fieldName((axes.dropfix or {}).field or (prefix .. "dropfix"))
+    fieldOf.from     = common.fieldName((axes.from or {}).field or (prefix .. "from"))
+    fieldOf.along    = common.fieldName((axes.along or {}).field or (prefix .. "along"))
     building.configure(fieldOf)
     preview.setStack(building.stack)
 
@@ -554,20 +589,21 @@ end
 -- =============================================================================
 
 local matUi = {
-    matFilter     = imgui.ImGuiTextFilter(),
-    texCache      = {},
-    texBudget     = 0,
-    opaqueOnly    = imgui.BoolPtr(true),
-    likelyOnly    = imgui.BoolPtr(false),
-    asNewStyle    = imgui.BoolPtr(false),
-    matClassCache = {},
-    newScaleU     = imgui.FloatPtr(2.5),
-    newScaleV     = imgui.FloatPtr(2.5),
-    newBand       = imgui.IntPtr(0),
-    newAxis       = imgui.IntPtr(1),
-    alsoCurbMat   = imgui.BoolPtr(false),
-    alsoMeshMat   = imgui.BoolPtr(false),
-    labelBuf      = imgui.ArrayChar(64),
+    filter      = imgui.ImGuiTextFilter(),
+    texCache    = {},
+    sizes       = {},
+    texBudget   = 0,
+    opaqueOnly  = imgui.BoolPtr(true),
+    likelyOnly  = imgui.BoolPtr(false),
+    asNewStyle  = imgui.BoolPtr(false),
+    classCache  = {},
+    newScaleU   = imgui.FloatPtr(2.5),
+    newScaleV   = imgui.FloatPtr(2.5),
+    newBand     = imgui.IntPtr(0),
+    newAxis     = imgui.IntPtr(1),
+    alsoCurbMat = imgui.BoolPtr(false),
+    alsoMeshMat = imgui.BoolPtr(false),
+    labelBuf    = imgui.ArrayChar(64),
 }
 
 local selectedMat = nil
@@ -582,31 +618,35 @@ end
 
 consts.vec32 = imgui.ImVec2(32, 32)
 consts.vec40 = imgui.ImVec2(40, 40)
+consts.vec20 = imgui.ImVec2(20, 20)
 
 local function ensureMatSet()
-    if matUi.matSet then return matUi.matSet end
-    matUi.matSet = {}
-    local set    = Sim.getMaterialSet()
+    if matUi.set then return matUi.set end
+    matUi.set = {}
+    local set = Sim.getMaterialSet()
     for i = 0, set:size() - 1 do
-        matUi.matSet[#matUi.matSet + 1] = set:at(i)
+        matUi.set[#matUi.set + 1] = set:at(i)
     end
-    return matUi.matSet
+    return matUi.set
 end
 
 local function matField(mat, name, idx)
     return mat:getField(name, idx or 0)
 end
 
-local function texFor(mat)
+local function imageOf(mat)
     local img = matField(mat, "baseColorMap", 0)
     if not img or img == "" then img = matField(mat, "diffuseMap", 0) end
     if not img or img == "" then img = matField(mat, "colorMap", 0) end
     if not img or img == "" then return nil end
-    local abs = img
-    if not img:find("/") then
-        if not mat.getPath then return nil end
-        abs = mat:getPath() .. img
-    end
+    if img:find("/") then return img end
+    if not mat.getPath then return nil end
+    return mat:getPath() .. img
+end
+
+local function texFor(mat)
+    local abs = imageOf(mat)
+    if not abs then return nil end
     if matUi.texCache[abs] == nil and matUi.texBudget < 5 then
         matUi.texBudget     = matUi.texBudget + 1
         local tex           = editor.texObj(abs)
@@ -620,10 +660,10 @@ local function matOpacityClass(mat)
 end
 
 local function matClass(mat, name)
-    local c = matUi.matClassCache[name]
+    local c = matUi.classCache[name]
     if c == nil then
-        c                         = matOpacityClass(mat)
-        matUi.matClassCache[name] = c
+        c                      = matOpacityClass(mat)
+        matUi.classCache[name] = c
     end
     return c
 end
@@ -637,11 +677,6 @@ end
 -- =============================================================================
 
 local writeJson = common.writeJson
-
-local function slug(s)
-    s = tostring(s or ""):lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
-    return s ~= "" and s or "style"
-end
 
 local function commitConfig(data)
     if cfgPath == "" then
@@ -667,7 +702,7 @@ end
 
 local function styleKeyFor(data, axis, matName, label, forceNew)
     local styles = (data[axis] or {}).styles or {}
-    local base   = slug(label ~= "" and label or matName)
+    local base   = common.slug(label ~= "" and label or matName, "style")
 
     if not forceNew then
         local st = styles[base]
@@ -723,7 +758,7 @@ end
 local function installStarter(dir)
     if not dir then return false end
     local target = dir .. geometry.mr.daeDir .. consts.starterMats
-    if not common.fileExists(target) then
+    if not FS:fileExists(target) then
         local text = readFile(consts.starterDir .. consts.starterMats)
         if type(text) ~= "string" or text == "" then return false end
         if not writeFile(target, text) then return false end
@@ -740,9 +775,7 @@ local function installStarter(dir)
 end
 
 local function styleCount(section)
-    local n = 0
-    for _ in pairs(section and section.styles or {}) do n = n + 1 end
-    return n
+    return tableSize(section and section.styles)
 end
 
 local function fillFromStarter()
@@ -766,7 +799,7 @@ local function fillFromStarter()
     if data.atlases == nil then data.atlases = starter.atlases end
     if not commitConfig(data) then return false end
     local matsOk = installStarter(levelDir())
-    matUi.matSet = nil
+    matUi.set    = nil
     loadConfig()
     statusText = lookup("filled from the starter set")
     if not matsOk then
@@ -787,7 +820,7 @@ local function createEmptyConfig()
     local data, starter = starterConfigData()
     if not commitConfig(data) then return false end
     local matsOk = starter and installStarter(levelDir())
-    matUi.matSet = nil
+    matUi.set    = nil
     loadConfig()
     if not starter then
         statusText = tr("created %s", configName)
@@ -994,12 +1027,12 @@ end
 -- SELECTION
 -- =============================================================================
 
-local function getSelection()
-    return editor.selection.object or {}
+local function live(id)
+    return id > 0 and scenetree.findObjectById(id) or nil
 end
 
 local function classOf(id)
-    local obj = scenetree.findObjectById(id)
+    local obj = store.find(id)
     if not obj then return "" end
     return obj:getClassName()
 end
@@ -1009,6 +1042,14 @@ local trial = {map = nil}
 local function dynValue(id, fieldName)
     local over = trial.map and trial.map[id]
     if over and over[fieldName] ~= nil then return (over[fieldName] ~= "") and over[fieldName] or nil end
+    if store.isGhost(id) then
+        local g = store.find(id)
+        for _, f in ipairs({fieldName, common.legacyField(fieldName)}) do
+            local val = g:getDynDataFieldbyName(f, 0)
+            if val and val ~= "" then return val end
+        end
+        return nil
+    end
     local fields = editor.getDynamicFields(id)
     if not fields then return nil end
     for _, f in ipairs({fieldName, common.legacyField(fieldName)}) do
@@ -1053,7 +1094,7 @@ local function dirty()
 end
 
 local function applyValue(fieldName, value, idsIn)
-    local ids = idsIn or getSelection()
+    local ids = idsIn or preview.selectedIds()
     if #ids == 0 then
         statusText = "nothing selected"
         return
@@ -1074,13 +1115,7 @@ end
 
 local coverage = nil
 
-local function objDynValue(obj, fieldName)
-    for _, f in ipairs({fieldName, common.legacyField(fieldName)}) do
-        local v = obj:getDynDataFieldbyName(f, 0)
-        if v ~= nil and v ~= "" then return v end
-    end
-    return nil
-end
+local objDynValue = common.objDyn
 
 local function knownValues(axis)
     local set = {}
@@ -1091,6 +1126,9 @@ local function knownValues(axis)
 end
 
 consts.markerMaterial = "WarningMaterial"
+consts.busyAfter      = 1.0
+consts.stepShare      = 8.0
+consts.stepMax        = 4.0
 consts.materialKeys   = settings.meshRoad.materialKeys
 
 local function findUnskinned(kind)
@@ -1128,7 +1166,7 @@ local function scanCoverage()
     for _, ax in ipairs(consts.allAxes) do known[ax] = knownValues(ax) end
 
     for _, id in ipairs(ids) do
-        local obj = scenetree.findObjectById(id)
+        local obj = live(id)
         if obj then
             coverage.total = coverage.total + 1
             local tagged   = false
@@ -1181,13 +1219,38 @@ local function paletteButton(entry, axis, isActive)
 
     for _ = 1, pushes do imgui.PopStyleColor() end
 
-    if imgui.IsItemHovered() then
-        imgui.SetTooltip(entry.value)
-    end
+    imgui.SetItemTooltip(entry.value)
     return clicked
 end
 
 local ui = {bufs = {}, edit = {}, held = {}, frame = 0, openOnce = {}, open = false, stretch = 8, keep = nil, log = {}, logMax = 12}
+
+ui.stick = {sidewalks = {cls = "DecalRoad", mode = "roadEditMode", pre = "walk"},
+            meshes    = {cls = "MeshRoad", mode = "meshRoadEditMode", pre = "mesh"}}
+
+function ui.viewOf(srcs, meshes, pf)
+    local bones, body = false, false
+    for _, f in ipairs(srcs) do
+        local o = live(f)
+        if o and o.hidden ~= true then bones = true end
+    end
+    for _, m in ipairs(meshes) do
+        if m.hidden ~= true then body = true end
+    end
+    if #meshes == 0 and pf then body = pf.hidden ~= true end
+    return (bones and body) and "both" or (bones and "bones") or (body and "body") or "none"
+end
+
+function ui.setView(srcs, meshes, pf, state)
+    local bones, body = state == "bones" or state == "both", state == "body" or state == "both"
+    if bones then srcs = building.unpack(srcs) end
+    for _, f in ipairs(srcs) do
+        local o = live(f)
+        if o then o.hidden = not bones end
+    end
+    for _, m in ipairs(meshes) do m.hidden = not body end
+    if pf then pf.hidden = (#meshes > 0) or not body end
+end
 
 function ui.takeMain()
     local m = ui.main
@@ -1202,7 +1265,7 @@ local function sectionv(title, defaultOpen)
     elseif sectionForce ~= nil then
         imgui.SetNextItemOpen(sectionForce)
     else
-        imgui.SetNextItemOpen(defaultOpen == true, imgui.Cond_Appearing or imgui.Cond_FirstUseEver)
+        imgui.SetNextItemOpen(defaultOpen == true, imgui.Cond_Appearing)
     end
     local v = visual(title)
     if rtlLayout then
@@ -1351,24 +1414,26 @@ end
 function iconLower.draw(id, iconName, size, tint, bg)
     local own = iconLower.ownIcon(iconName)
     if own then
-        return true, imgui.ImageButton("##" .. id, own.texId, size, imgui.ImVec2(0, 0), imgui.ImVec2(1, 1), bg or imgui.ImVec4(0, 0, 0, 0),
-                                       tint or imgui.GetStyleColorVec4(imgui.Col_Text))
+        local sc = imgui.uiscale[0]
+        imgui.PushStyleColor2(imgui.Col_Button, imgui.ImVec4(0, 0, 0, 0))
+        local hit = imgui.ImageButton("##" .. id, own.texId, imgui.ImVec2(size.x * sc, size.y * sc), imgui.ImVec2(0, 0), imgui.ImVec2(1, 1), bg or imgui.ImVec4(0, 0, 0, 0),
+                                      tint or imgui.GetStyleColorVec4(imgui.Col_Text))
+        imgui.PopStyleColor()
+        return true, hit
     end
     local icon = findIcon(iconName)
     if icon then return true, editor.uiIconImageButton(icon, size, tint, nil, bg, "##" .. id) end
     return false, false
 end
 
-local function iconButton(id, iconName, label, tint, tipText)
-    local drawn, clicked = iconLower.draw(id, iconName, imgui.ImVec2(36, 36), tint)
+local function iconButton(id, iconName, label, tint, tipText, px)
+    local drawn, clicked = iconLower.draw(id, iconName, imgui.ImVec2(px or 36, px or 36), tint)
     if not drawn then
         if tint then imgui.PushStyleColor2(imgui.Col_Text, tint) end
         clicked = imgui.Button(rtl(label) .. "##" .. id)
         if tint then imgui.PopStyleColor() end
     end
-    if imgui.IsItemHovered() then
-        imgui.SetTooltip(rtl(tipText or lookup(label)))
-    end
+    imgui.SetItemTooltip(rtl(tipText or lookup(label)))
     return clicked
 end
 
@@ -1422,13 +1487,11 @@ ui.grey   = imgui.ImVec4(0.6, 0.6, 0.6, 1)
 ui.blue   = imgui.ImVec4(0.55, 0.75, 1, 1)
 ui.green  = imgui.ImVec4(0.31, 0.71, 0.48, 1)
 ui.orange = imgui.ImVec4(1, 0.7, 0.2, 1)
-ui.red    = imgui.ImVec4(1, 0.45, 0.35, 1)
 ui.white  = imgui.ImVec4(1, 1, 1, 1)
 ui.on     = imgui.ImVec4(0.16, 0.33, 0.55, 1)
 ui.off    = imgui.ImVec4(0.14, 0.16, 0.22, 1)
 ui.add    = imgui.ImVec4(0.18, 0.42, 0.28, 1)
 ui.pick   = imgui.ImVec4(0.78, 0.39, 0.16, 1)
-ui.rowBg  = imgui.TableFlags_RowBg
 ui.theme  = {
     {imgui.Col_FrameBg,          imgui.ImVec4(0.165, 0.19, 0.26, 1)},
     {imgui.Col_FrameBgHovered,   imgui.ImVec4(0.21, 0.25, 0.34, 1)},
@@ -1447,8 +1510,45 @@ function ui.popTheme()
     for _ = 1, #ui.theme do imgui.PopStyleColor() end
 end
 
+ui.props = {}
+
 function ui.beginProps(id)
-    if not imgui.BeginTable("props_" .. id, 2) then return false end
+    ui.props[#ui.props + 1] = {id = "props_" .. id, seen = {}, row = false}
+    ui.open                 = true
+    return true
+end
+
+function ui.endRow(L)
+    if not L.row then return end
+    imgui.EndTable()
+    imgui.PopStyleColor()
+    L.row = false
+end
+
+function ui.endProps()
+    local L = ui.props[#ui.props]
+    if L then
+        ui.endRow(L)
+        ui.props[#ui.props] = nil
+    end
+    ui.open = #ui.props > 0
+end
+
+function ui.prop(label, col)
+    ui.hasBack = false
+    local L    = ui.props[#ui.props]
+    if not (ui.open and L) then
+        text(label, col or ui.grey)
+        return
+    end
+    ui.endRow(L)
+    local n       = (L.seen[label] or 0) + 1
+    L.seen[label] = n
+    imgui.PushStyleColor2(imgui.Col_TableBorderLight, imgui.GetStyleColorVec4(imgui.Col_Separator))
+    if not imgui.BeginTable(L.id .. "_" .. label .. "_" .. n, 2, imgui.flags(imgui.TableFlags_BordersInnerV, imgui.TableFlags_Resizable)) then
+        imgui.PopStyleColor()
+        return
+    end
     if rtlLayout then
         imgui.TableSetupColumn("##v", ui.stretch, 0.58)
         imgui.TableSetupColumn("##l", ui.stretch, 0.42)
@@ -1456,27 +1556,14 @@ function ui.beginProps(id)
         imgui.TableSetupColumn("##l", ui.stretch, 0.42)
         imgui.TableSetupColumn("##v", ui.stretch, 0.58)
     end
-    ui.open = true
-    return true
-end
-
-function ui.endProps()
-    if ui.open then imgui.EndTable() end
-    ui.open = false
-end
-
-function ui.prop(label, col)
-    if not ui.open then
-        text(label, col or ui.grey)
-        return
-    end
     imgui.TableNextRow()
     imgui.TableSetColumnIndex(rtlLayout and 1 or 0)
     layout.wrapped(lookup(label), col or ui.grey)
     imgui.TableSetColumnIndex(rtlLayout and 0 or 1)
+    L.row = true
 end
 
-function ui.number(id, dec, inc, cur, lo, hi, def)
+function ui.number(id, dec, inc, cur, lo, hi, def, step)
     local gap = imgui.GetStyle().ItemSpacing.x
     local buf = ui.bufs[id]
     if not buf then
@@ -1485,31 +1572,35 @@ function ui.number(id, dec, inc, cur, lo, hi, def)
     end
     local held = ui.held[id] and ui.held[id].at == ui.frame - 1 and ui.held[id].v or nil
     if not ui.edit[id] then buf[0] = held or cur end
+    local back = false
+    if def ~= nil and not ui.hasBack then
+        back = ui.backIcon(id .. "_back", math.abs((cur or def) - def) > 1e-6, lookup("back to the default value") .. ": " .. string.format("%g", def))
+    end
     local newValue
     local lo1, hi1 = rtlLayout and "+##" .. inc or "-##" .. dec, rtlLayout and "-##" .. dec or "+##" .. inc
-    local d1       = rtlLayout and consts.dimStep or -consts.dimStep
-    if stepRepeat.button(lo1, imgui.ImVec2(consts.dimBtnW, 0)) then held = common.clamp((held or cur) + d1, lo, hi) end
+    local d1       = (rtlLayout and 1 or -1) * (step or consts.dimStep)
+    if stepRepeat.button(lo1, imgui.ImVec2(consts.dimBtnW, 0)) then held = clamp((held or cur) + d1, lo, hi) end
     local down = imgui.IsItemActive()
     imgui.SameLine()
     imgui.PushItemWidth(math.max(40, availWidth() - consts.dimBtnW - gap))
-    if imgui.DragFloat("##" .. id, buf, 0.01, lo, hi, "%.2f") then
-        buf[0]      = common.clamp(buf[0], lo, hi)
+    if imgui.DragFloat("##" .. id, buf, step and step * 0.1 or 0.01, lo, hi, (step and step >= 1) and "%.0f" or "%.2f") then
+        buf[0]      = clamp(buf[0], lo, hi)
         ui.edit[id] = true
     end
     if imgui.IsItemDeactivatedAfterEdit() then
         ui.edit[id] = nil
         newValue    = buf[0]
     end
-    if def and imgui.IsItemHovered() then
-        imgui.SetTooltip(rtl(tr("default: %s", string.format("%g", def))))
-    end
+    if def then imgui.SetItemTooltip(rtl(tr("default: %s", string.format("%g", def)))) end
     imgui.PopItemWidth()
     imgui.SameLine()
-    if stepRepeat.button(hi1, imgui.ImVec2(consts.dimBtnW, 0)) then held = common.clamp((held or cur) - d1, lo, hi) end
+    if stepRepeat.button(hi1, imgui.ImVec2(consts.dimBtnW, 0)) then held = clamp((held or cur) - d1, lo, hi) end
     down = down or imgui.IsItemActive()
     ui.held[id] = (held and down) and {v = held, at = ui.frame} or nil
     if held and not down then newValue = held end
-    if newValue then return math.floor(common.clamp(newValue, lo, hi) * 1000 + 0.5) / 1000 end
+    if back then return def, true end
+    if newValue and step and step >= 1 then return round(clamp(newValue, lo, hi)) end
+    if newValue then return common.roundTo(clamp(newValue, lo, hi), 1000) end
     return nil
 end
 
@@ -1574,6 +1665,12 @@ function ui.row(items)
     return hit
 end
 
+function ui.rowWidth(items, gap)
+    local w = 0
+    for _, it in ipairs(items) do w = w + it.w + gap end
+    return w
+end
+
 function ui.btnItem(label, id, bg, fg, width)
     local v = rtl(label)
     local w = width or (imgui.CalcTextSize(v).x + 2 * imgui.GetStyle().FramePadding.x)
@@ -1587,7 +1684,8 @@ function ui.btnItem(label, id, bg, fg, width)
     end}
 end
 
-function ui.segment(id, opts, cur, col, cols)
+function ui.segment(id, opts, cur, col, cols, def)
+    if def ~= nil and not ui.hasBack and ui.backIcon(id .. "_back", cur ~= def) then return def, true end
     local gap   = imgui.GetStyle().ItemSpacing.x
     local n     = math.min(#opts, cols or #opts)
     local w     = math.floor((availWidth() - (n - 1) * gap) / n)
@@ -1611,18 +1709,28 @@ function ui.smallIcon(id, iconName, label, tint, size, bg, tipText)
         if tint then imgui.PopStyleColor() end
         if bg then imgui.PopStyleColor() end
     end
-    if imgui.IsItemHovered() then imgui.SetTooltip(rtl(tipText or label)) end
+    imgui.SetItemTooltip(rtl(tipText or label))
     return c
+end
+
+function ui.backIcon(id, on, tipText)
+    ui.hasBack = true
+    if not on then
+        imgui.Dummy(imgui.ImVec2(18 + 2 * imgui.GetStyle().FramePadding.x, 1))
+        imgui.SameLine()
+        return false
+    end
+    local hit = ui.smallIcon(id, iconOf.restore, lookup("default"), nil, 18, nil, tipText or lookup("back to the default value"))
+    imgui.SameLine()
+    return hit
 end
 
 function ui.back(id, label, on, fn)
     ui.prop(label)
-    if not on then return end
-    if ui.smallIcon(id, iconOf.restore, lookup("default"), nil, 18, nil, lookup("back to the default value")) then
+    if ui.backIcon(id, on) then
         fn()
         statusText = tr("%s: %s", lookup(label), lookup("default"))
     end
-    imgui.SameLine()
 end
 
 function ui.iconItem(id, iconName, label, tint, size, bg, tipText)
@@ -1651,7 +1759,8 @@ function ui.cycleItem(id, title, states, cur, tint)
     return it
 end
 
-function ui.cycle(id, title, states, cur, tint)
+function ui.cycle(id, title, states, cur, tint, def)
+    if def ~= nil and not ui.hasBack and ui.backIcon(id .. "_back", cur ~= def) then return def, true end
     local it = ui.cycleItem(id, title, states, cur, tint)
     return ui.row({it}) and it.next or nil
 end
@@ -1715,8 +1824,6 @@ function ui.checks(list)
     return nil
 end
 
-ui.pad = layout.pad
-
 function ui.heading(title)
     drawText(rtl(title), ui.green)
     imgui.Separator()
@@ -1750,7 +1857,7 @@ function presetUi.store(kind, name, values)
     return true
 end
 
-function presetUi.draw(kind, values, autoName, apply)
+function presetUi.draw(kind, values, autoName, apply, note)
     if not cfg then return end
     for k, p in ipairs(presetUi.list(kind)) do
         local hit = ui.buttons({{tostring(p.name), "preset_" .. kind .. "_" .. k}, {"x", "presetdel_" .. kind .. "_" .. k}})
@@ -1761,6 +1868,7 @@ function presetUi.draw(kind, values, autoName, apply)
             statusText = tr("preset %s deleted", tostring(p.name))
         end
     end
+    if not values then return end
     if not presetUi.bufs[kind] then presetUi.bufs[kind] = imgui.ArrayChar(64) end
     local buf  = presetUi.bufs[kind]
     local name = {w = consts.dimFieldW * 2, draw = function()
@@ -1778,7 +1886,7 @@ function presetUi.draw(kind, values, autoName, apply)
             statusText = tr("preset %s saved", name)
         end
     end
-    tip("presets are kept in this map's config, so every road and gate in the map can use them")
+    tip(note or "presets are kept in this map's config, so every road and gate in the map can use them")
 end
 
 function presetUi.fieldsOf(isMesh)
@@ -1804,7 +1912,7 @@ function presetUi.copy(id)
     for _, k in ipairs(presetUi.fieldsOf(isMesh)) do
         if k then vals[k] = dynValue(id, k) or "" end
     end
-    local obj     = scenetree.findObjectById(id)
+    local obj     = store.find(id)
     local name    = obj and obj:getName() or tostring(id)
     presetUi.clip = {values = vals, name = tostring(name), mesh = isMesh}
     statusText    = tr("settings of %s copied", presetUi.clip.name)
@@ -1938,7 +2046,7 @@ local function writeDims(ids, f, key, value)
             local over = {}
             if key ~= nil then
                 over      = roadDims(id, f)
-                over[key] = math.floor(value * 1000 + 0.5) / 1000
+                over[key] = common.roundTo(value, 1000)
             end
             for k, v in pairs(over) do
                 if base[k] and math.abs(base[k] - v) < 1e-6 then over[k] = nil end
@@ -1974,9 +2082,9 @@ local function drawFeaturePanel(ids, key)
             ui.prop(lookup(fd.label))
             local v
             if fd.choices then
-                local states, cur = {}, math.floor((shown[fd.key] or 0) + 0.5)
+                local states, cur = {}, round(shown[fd.key] or 0)
                 for _, c in ipairs(fd.choices) do states[#states + 1] = {key = tostring(c[1]), label = c[2], icon = c[3]} end
-                local hit = ui.cycle("dim_" .. id, fd.label, states, tostring(cur))
+                local hit = ui.cycle("dim_" .. id, fd.label, states, tostring(cur), nil, base[fd.key] and tostring(round(base[fd.key])) or nil)
                 v         = hit and tonumber(hit) or nil
             else
                 v = ui.number("dim_" .. id, "dimdec_" .. id, "diminc_" .. id, shown[fd.key] or 0, fd.min, fd.max, base[fd.key] or 0)
@@ -2006,7 +2114,7 @@ local function drawFeaturePanel(ids, key)
                 for _, fd in ipairs(f.fields) do
                     local v = tonumber(values[fd.key])
                     if v and not (base[fd.key] and math.abs(base[fd.key] - v) < 1e-6) then
-                        over[fd.key] = common.clamp(v, fd.min, fd.max)
+                        over[fd.key] = clamp(v, fd.min, fd.max)
                     end
                 end
                 writeField(id, dimsField(f), next(over) and jsonEncode(over) or "")
@@ -2024,11 +2132,11 @@ local priorityUi = {min = -1.0, max = 1.0}
 function priorityUi.roadPriority(id)
     local v = tonumber(dynValue(id, fieldOf.priority))
     if not v then return priorityUi.min end
-    return common.clamp(v, priorityUi.min, priorityUi.max)
+    return clamp(v, priorityUi.min, priorityUi.max)
 end
 
 function priorityUi.writePriority(ids, value)
-    value      = math.floor(common.clamp(value, priorityUi.min, priorityUi.max) * 1000 + 0.5) / 1000
+    value      = common.roundTo(clamp(value, priorityUi.min, priorityUi.max), 1000)
     local want = (value <= priorityUi.min + 1e-6) and "" or string.format("%g", value)
     transaction("MagePriority", function()
         for _, id in ipairs(ids) do
@@ -2055,8 +2163,8 @@ function priorityUi.drawPriority(ids)
 
     if ui.beginProps("priority") then
         ui.prop(lookup("priority"))
-        local v = ui.number("priority", "prioritydec", "priorityinc", first, priorityUi.min, priorityUi.max)
-        if imgui.IsItemHovered() then imgui.SetTooltip(rtl("-1 = automatic: more tags wins, then the name")) end
+        local v = ui.number("priority", "prioritydec", "priorityinc", first, priorityUi.min, priorityUi.max, priorityUi.min)
+        tip("-1 = automatic: more tags wins, then the name")
         ui.endProps()
         if v then priorityUi.writePriority(ids, v) end
     end
@@ -2079,7 +2187,7 @@ local srcCache = {key = nil}
 local function visState(ids)
     local shown, hidden = 0, 0
     for _, id in ipairs(ids) do
-        local o = scenetree.findObjectById(id)
+        local o = live(id)
         if o then
             if o.hidden == true then hidden = hidden + 1 else shown = shown + 1 end
         end
@@ -2093,10 +2201,10 @@ end
 local function setHidden(ids, value)
     local n = 0
     for _, id in ipairs(ids) do
-        local o = scenetree.findObjectById(id)
+        local o = live(id)
         if o then
-            o.hidden = value
-            n        = n + 1
+            if (o.hidden == true) ~= value then o.hidden = value end
+            n = n + 1
         end
     end
     if n > 0 then dirty() end
@@ -2127,10 +2235,10 @@ local function enterEditMode(key)
     editor.selectEditMode(modes[key])
 end
 
-local function visToggle(id, iconName, label, ids, state, editMode, noSelect)
+local function visToggle(id, iconName, label, ids, state, editMode, noSelect, px)
     local cols = getFlagCols()
     local sel  = {}
-    for _, sid in ipairs(getSelection()) do sel[sid] = true end
+    for _, sid in ipairs(preview.selectedIds()) do sel[sid] = true end
     local all = #ids > 0 and not noSelect
     for _, oid in ipairs(ids) do
         if not sel[oid] then all = false end
@@ -2139,7 +2247,7 @@ local function visToggle(id, iconName, label, ids, state, editMode, noSelect)
     local act  = (state == "selected" and "clear the selection") or (state == "shown" and "hide") or (noSelect and "show") or "show and select them"
     local tint = (state == "selected" and ui.blue) or (state == "shown" and cols.on) or (state == "mixed" and cols.mixed) or cols.default
     local line = tr("%s: %s - click to %s", lookup(label), lookup(state), lookup(act))
-    if not iconButton(id, iconName, label, tint, line) then return end
+    if not iconButton(id, iconName, label, tint, line, px) then return end
     if #ids == 0 then
         statusText = "nothing found"
         return
@@ -2148,7 +2256,7 @@ local function visToggle(id, iconName, label, ids, state, editMode, noSelect)
         local drop = {}
         for _, oid in ipairs(ids) do drop[oid] = true end
         local rest = {}
-        for _, sid in ipairs(getSelection()) do
+        for _, sid in ipairs(preview.selectedIds()) do
             if not drop[sid] then rest[#rest + 1] = sid end
         end
         if #rest > 0 then editor.selectObjects(rest) else editor.clearObjectSelection() end
@@ -2158,6 +2266,10 @@ local function visToggle(id, iconName, label, ids, state, editMode, noSelect)
         return
     end
     local hide = act == "hide"
+    if not hide then
+        ids          = building.unpack(ids)
+        srcCache.key = nil
+    end
     local n    = setHidden(ids, hide)
     statusText = hide and tr("%d objects hidden", n) or tr("%d objects shown", n)
     if hide then return end
@@ -2168,7 +2280,7 @@ local function visToggle(id, iconName, label, ids, state, editMode, noSelect)
 end
 
 local function objName(id)
-    local o = scenetree.findObjectById(id)
+    local o = store.find(id)
     return o and o:getName() or ""
 end
 
@@ -2177,7 +2289,7 @@ local function builtObjects(ids)
     for _, id in ipairs(ids) do
         if classOf(id) == "TSStatic" or classOf(id) == "Prefab" then
             local n = objName(id)
-            if n:sub(1, #consts.raPrefix) == consts.raPrefix or n:sub(1, #geometry.mr.daePrefix) == geometry.mr.daePrefix then
+            if n:startswith(consts.raPrefix) or n:startswith(geometry.mr.daePrefix) then
                 out[#out + 1] = n
             end
         end
@@ -2191,7 +2303,7 @@ local function sourcesFor(built)
     if srcCache.key == key then return srcCache.ids, srcCache.note end
     local cells, ids, seen, note = {}, {}, {}, nil
     for _, n in ipairs(built) do
-        if n:sub(1, #consts.raPrefix) == consts.raPrefix then
+        if n:startswith(consts.raPrefix) then
             local objs = roadArch.sourcesOf(n)
             if #objs == 0 then note = "Road Architect meshes are only known in the session that built them" end
             for _, o in ipairs(objs) do
@@ -2202,7 +2314,7 @@ local function sourcesFor(built)
                 end
             end
         else
-            local cell = n:sub(#geometry.mr.daePrefix + 1)
+            local cell = geometry.mr.cellOfName(n)
             local root = cell:sub(1, 1) == "b" and building.ofKey(cell:sub(2))
             for _, id in ipairs(root and building.group(root) or {}) do
                 if not seen[id] then
@@ -2244,14 +2356,16 @@ end
 -- COVERAGE UI
 -- =============================================================================
 
-local function drawVisRow()
+local function drawVisRow(px, at)
     local groups = visGroups()
-    alignRight(iconRowWidth(3))
-    visToggle("vismesh", iconOf.selectMesh, "MeshRoad", groups.mesh.ids, groups.mesh.state, "meshRoadEditMode")
+    imgui.SetCursorPosX(at(1))
+    visToggle("vismesh", iconOf.selectMesh, "MeshRoad", groups.mesh.ids, groups.mesh.state, "meshRoadEditMode", nil, px)
     imgui.SameLine()
-    visToggle("visdecal", iconOf.selectDecals, "marked decals", groups.decal.ids, groups.decal.state, "roadEditMode")
+    imgui.SetCursorPosX(at(2))
+    visToggle("visdecal", iconOf.selectDecals, "marked decals", groups.decal.ids, groups.decal.state, "roadEditMode", nil, px)
     imgui.SameLine()
-    visToggle("visall", iconOf.selectAll, "all marked objects", groups.all.ids, groups.all.state)
+    imgui.SetCursorPosX(at(3))
+    visToggle("visall", iconOf.selectAll, "all marked objects", groups.all.ids, groups.all.state, nil, nil, px)
 end
 
 local function drawCoverage()
@@ -2361,7 +2475,7 @@ local function drawAdvanced()
     end
 
     imgui.PushID1("mageMatFilter")
-    imgui.ImGuiTextFilter_Draw(matUi.matFilter, rtl("Search..."), 200)
+    imgui.ImGuiTextFilter_Draw(matUi.filter, rtl("Search..."), 200)
     imgui.PopID()
     local opaque, likely = ui.markItem("opaqueonly", "solid materials only", matUi.opaqueOnly), ui.markItem("likelyonly", "likely candidates", matUi.likelyOnly)
     opaque.tip           = "keeps only materials that fully cover a surface.\n"
@@ -2380,7 +2494,7 @@ local function drawAdvanced()
             local mat  = set[i]
             local name = mat:getName()
             local pass = name ~= ""
-                                      and imgui.ImGuiTextFilter_PassFilter(matUi.matFilter, name)
+                                      and imgui.ImGuiTextFilter_PassFilter(matUi.filter, name)
             if pass and matUi.opaqueOnly[0] and not isSolidMaterial(mat, name) then
                 pass   = false
                 hidden = hidden + 1
@@ -2576,18 +2690,6 @@ gateUi.iconOf  = {
     rect          = "crop_portrait",
     pointed       = "roadOutline",
 }
-gateUi.nodeTol  = 0.01
-
-function gateUi.nodePositions(id)
-    local obj = scenetree.findObjectById(id)
-    if not obj then return nil end
-    local pts = {}
-    for i = 0, obj:getNodeCount() - 1 do
-        local p       = obj:getNodePosition(i)
-        pts[#pts + 1] = vec3(p.x, p.y, p.z)
-    end
-    return pts
-end
 
 function gateUi.inMeshRoadEditor()
     local modes = editor.editModes
@@ -2666,7 +2768,7 @@ function gateUi.roadGates(id)
     return gate.parse(dynValue(id, fieldOf.gates))
 end
 
-function gateUi.gateAt(gates, pts, i)
+function gateUi.at(gates, pts, i)
     for k, g in ipairs(gates) do
         if gate.nodeOf(pts, g) == i then return k end
     end
@@ -2714,7 +2816,7 @@ gateUi.fieldDefs = {
 
 function gateUi.riseOf(g)
     if not g or g.style == "rect" then return 0.0 end
-    return math.floor(gate.riseOf({style = g.style, width = g.width or 1.0, apex = math.huge, floor = 0.0}) * 1000 + 0.5) / 1000
+    return common.roundTo(gate.riseOf({style = g.style, width = g.width or 1.0, apex = math.huge, floor = 0.0}), 1000)
 end
 
 function gateUi.drawGateSettings(id, gates, ks)
@@ -2764,16 +2866,17 @@ function gateUi.drawGates(meshIds)
         text("select a single MeshRoad to add gates", imgui.ImVec4(0.6, 0.6, 0.6, 1))
         return
     end
-    local id  = meshIds[1]
-    local pts = gateUi.nodePositions(id)
-    if not pts then return end
+    local id   = meshIds[1]
+    local path = ui.pathOf(id)
+    if not path then return end
+    local pts   = path.pts
     local gates = gateUi.roadGates(id)
     local nodes = gateUi.selectedNodes(pts, id)
 
     if nodes then
         local moved = false
         for _, node in ipairs(nodes) do
-            local k = gateUi.gateAt(gates, pts, node)
+            local k = gateUi.at(gates, pts, node)
             if k then
                 local g = gates[k]
                 local p = pts[node]
@@ -2794,7 +2897,7 @@ function gateUi.drawGates(meshIds)
         end
         local cur
         for _, node in ipairs(nodes) do
-            local k    = gateUi.gateAt(gates, pts, node)
+            local k    = gateUi.at(gates, pts, node)
             local kind = gateUi.kindOf(k and gates[k] or nil)
             if cur == nil then cur = kind elseif cur ~= kind then cur = "mixed" end
         end
@@ -2805,7 +2908,7 @@ function gateUi.drawGates(meshIds)
         drawSlots({function()
             if iconButton("pitgate", gateUi.iconOf[cur] or gateUi.iconOf[nxt], "gate", tint, line) then
                 for _, node in ipairs(nodes) do
-                    local k = gateUi.gateAt(gates, pts, node)
+                    local k = gateUi.at(gates, pts, node)
                     local p = pts[node]
                     if nxt == "none" then
                         if k then table.remove(gates, k) end
@@ -2824,7 +2927,7 @@ function gateUi.drawGates(meshIds)
         end})
         local ks = {}
         for _, node in ipairs(nodes) do
-            local k = gateUi.gateAt(gates, pts, node)
+            local k = gateUi.at(gates, pts, node)
             if k then ks[#ks + 1] = k end
         end
         if #ks > 0 then gateUi.drawGateSettings(id, gates, ks) end
@@ -2856,15 +2959,14 @@ end
 
 local windowUi = {line = {}}
 
-windowUi.order  = {"round", "quarter_left", "quarter_right", "rect", "pointed"}
-windowUi.labels = {
+windowUi.order      = {"round", "quarter_left", "quarter_right", "rect", "pointed"}
+windowUi.labels     = {
     round         = "round arch",
     quarter_left  = "quarter arch, left",
     quarter_right = "quarter arch, right",
     rect          = "square opening",
     pointed       = "pointed arch",
 }
-windowUi.faceLabels = {right = "right side", left = "left side", start = "start face", ["end"] = "end face"}
 windowUi.faceShort  = {right = "right", left = "left", start = "start", ["end"] = "end"}
 windowUi.rowFields  = {
     {key = "width",  label = "window length"},
@@ -2885,29 +2987,29 @@ function windowUi.drawRowMore(fl, pre, margin)
     local changed = false
     local function num(key, label, lo, hi, def)
         ui.prop(lookup(label))
-        local v = ui.number(pre .. key, pre .. key .. "dec", pre .. key .. "inc", fl[key] or def, lo, hi, def)
+        local v, back = ui.number(pre .. key, pre .. key .. "dec", pre .. key .. "inc", fl[key] or def, lo, hi, def)
         if v then
-            fl[key]    = v
+            fl[key]    = (not back) and v or nil
             changed    = true
             statusText = tr("%s set to %s", lookup(label), string.format("%g", v))
         end
     end
-    if fl.style ~= "rect" then num("rise", "height of the arch", gate.minRise, gate.maxRise, gateUi.riseOf(fl)) end
+    if fl.style ~= "rect" then num("rise", "height of the arch", gate.minRise, gate.maxRise, gateUi.riseOf({style = fl.style, dir = fl.dir, width = fl.width})) end
     num("lead", "distance from the start of the face", 0.0, 1000.0, margin)
     num("tail", "distance from the end of the face", 0.0, 1000.0, margin)
     if fl.at then return changed end
     ui.prop(lookup("spacing"))
     local mode = ui.cycle(pre .. "space", "spacing", {{key = "gap", label = "by the gap length", icon = iconOf.spaceGap},
-                                                     {key = "count", label = "by the number of openings", icon = iconOf.spaceCount}}, fl.count and "count" or "gap")
+                                                     {key = "count", label = "by the number of openings", icon = iconOf.spaceCount}}, fl.count and "count" or "gap", nil, "gap")
     if mode then
         fl.count = (mode == "count") and 3 or nil
         changed  = true
     end
     if fl.count then
         ui.prop(lookup("number of openings"))
-        local v = ui.number(pre .. "count", pre .. "countdec", pre .. "countinc", fl.count, 1, 200, 3)
+        local v = ui.number(pre .. "count", pre .. "countdec", pre .. "countinc", fl.count, 1, 200, 3, 1)
         if v then
-            fl.count   = math.max(1, math.floor(v + 0.5))
+            fl.count   = math.max(1, round(v))
             changed    = true
             statusText = tr("%s set to %s", lookup("number of openings"), tostring(fl.count))
         end
@@ -2916,7 +3018,7 @@ function windowUi.drawRowMore(fl, pre, margin)
     ui.prop(lookup("alignment"))
     local al = ui.cycle(pre .. "align", "alignment", {{key = "start", label = "from the start of the face", icon = iconOf.alignStart},
                                                      {key = "center", label = "in the middle", icon = iconOf.alignCenter},
-                                                     {key = "end", label = "from the end of the face", icon = iconOf.alignEnd}}, fl.align or "center")
+                                                     {key = "end", label = "from the end of the face", icon = iconOf.alignEnd}}, fl.align or "center", nil, "center")
     if al then
         fl.align = (al ~= "center") and al or nil
         changed  = true
@@ -2924,20 +3026,30 @@ function windowUi.drawRowMore(fl, pre, margin)
     return changed
 end
 
+function windowUi.sortRows(cfg)
+    if not cfg then return end
+    local was = {}
+    for i, f in ipairs(cfg.floors) do was[f] = i end
+    table.sort(cfg.floors, function(a, b)
+        if a.sill ~= b.sill then return a.sill < b.sill end
+        return was[a] < was[b]
+    end)
+end
+
 function windowUi.write(id, cfg)
-    if cfg then table.sort(cfg.floors, function(a, b) return a.sill < b.sill end) end
+    windowUi.sortRows(cfg)
     transaction("MageWindows", function()
         writeField(id, fieldOf.windows, cfg and window.encode(cfg) or "")
     end)
 end
 
-function windowUi.number(id, cur, key)
+function windowUi.number(id, cur, key, def)
     local lim = window.limits[key]
-    return ui.number(id, id .. "dec", id .. "inc", cur, lim[1], lim[2], lim[3])
+    return ui.number(id, id .. "dec", id .. "inc", cur, lim[1], lim[2], def or lim[3])
 end
 
 function windowUi.wallHeight(id)
-    local obj = scenetree.findObjectById(id)
+    local obj = store.find(id)
     local h   = math.huge
     for i = 0, obj:getNodeCount() - 1 do h = math.min(h, obj:getNodeDepth(i)) end
     return h
@@ -2955,12 +3067,16 @@ function windowUi.listPopup(id, p, write)
     local T     = windowUi.tex
     local gap   = imgui.GetStyle().ItemSpacing.x
     local lbl   = p.label and rtl(p.label) or ""
-    local width = math.max(60, availWidth() - (p.label and (imgui.CalcTextSize(lbl).x + gap) or 0) - consts.dimBtnW - gap)
+    local width = math.max(60, availWidth() - (p.label and (imgui.CalcTextSize(lbl).x + gap) or 0) - consts.dimBtnW - gap - ui.rowWidth(p.extra or {}, gap))
     local items = {}
     if p.label then items[1] = ui.textItem(lbl) end
     items[#items + 1] = ui.btnItem(p.text, id .. "_field", nil, nil, width)
     items[#items + 1] = ui.btnItem("...", id, nil, nil, consts.dimBtnW)
-    if ui.row(items) then
+    for _, it in ipairs(p.extra or {}) do items[#items + 1] = it end
+    local hit = ui.row(items)
+    if hit and hit ~= id and hit ~= id .. "_field" then
+        p.click(hit)
+    elseif hit then
         T.fresh[id], T.hot[id], T.dwell = true, nil, {}
         if T.q[id] then bufWrite(T.q[id], "") end
         if p.open then p.open() end
@@ -3024,27 +3140,86 @@ function windowUi.listPopup(id, p, write)
     return true, value
 end
 
-function windowUi.picker(id, label, cur, opts, shown, write)
+function windowUi.tagsIn(opts)
+    local seen, list = {}, {}
+    for _, o in ipairs(opts) do
+        for _, t in ipairs(o.tags or {}) do
+            if not seen[t] then
+                seen[t]         = true
+                list[#list + 1] = t
+            end
+        end
+    end
+    table.sort(list, function(a, b) return lookup(a):lower() < lookup(b):lower() end)
+    if #list > 0 then table.insert(list, 1, "all") end
+    return list
+end
+
+function windowUi.tagHead(id, tags)
+    if #tags == 0 then return nil end
+    local T = windowUi.tex
+    return function(query)
+        local tab = T.tab[id] or "all"
+        local ok  = false
+        for _, g in ipairs(tags) do ok = ok or g == tab end
+        if not ok then tab = "all" end
+        local items = {}
+        for _, g in ipairs(tags) do items[#items + 1] = ui.btnItem(lookup(g), id .. "_tab_" .. g, (g == tab and query == "") and ui.pick or ui.off) end
+        local th = ui.row(items)
+        if th then
+            T.tab[id] = th:sub(#id + 6)
+            bufWrite(T.q[id], "")
+            query, T.hot[id] = "", nil
+        end
+        return nil, nil, query
+    end
+end
+
+function windowUi.inTab(id, o, tags, query)
+    local tab = windowUi.tex.tab[id] or "all"
+    if query ~= "" or tab == "all" or #tags == 0 or not o.tags then return true end
+    for _, t in ipairs(o.tags) do
+        if t == tab then return true end
+    end
+    return false
+end
+
+function windowUi.picker(id, label, cur, opts, shown, write, extra, onExtra)
+    local T    = windowUi.tex
+    local tags = windowUi.tagsIn(opts)
     return windowUi.listPopup(id, {
         label = label,
         text  = shown or windowUi.nameOf(cur, opts),
+        extra = extra,
+        click = onExtra,
         w     = 340,
         h     = 300,
         heads = function() return true end,
+        head  = windowUi.tagHead(id, tags),
+        scroll = function() return id .. "|" .. tostring(T.tab[id]) end,
         peek  = function(o) return o.value end,
         rows  = function(query)
             local rows = {}
             for _, o in ipairs(opts) do
-                if texture.matches(query, o.label, o.value) then rows[#rows + 1] = o end
+                if windowUi.inTab(id, o, tags, query) and texture.matches(query, o.label, o.value) then rows[#rows + 1] = o end
             end
             return rows
         end,
         row   = function(o, i, hot)
-            local mat = o.mat and (scenetree.findObject(o.mat) or (o.bat and scenetree.findObject(o.bat)))
-            local tex = mat and texFor(mat)
+            local tex = nil
+            if o.uv then
+                tex = windowUi.thumb({mat = o.mat, path = o.img})
+            else
+                local mat = o.mat and (scenetree.findObject(o.mat) or (o.bat and scenetree.findObject(o.bat)))
+                tex       = mat and texFor(mat)
+            end
             local hit = false
             if tex and tex.texId then
-                hit = imgui.ImageButton("##" .. id .. "_tex" .. i, tex.texId, consts.vec32)
+                if o.uv then
+                    hit = imgui.ImageButton("##" .. id .. "_tex" .. i, tex.texId, o.box, imgui.ImVec2(o.uv[1], o.uv[2]), imgui.ImVec2(o.uv[3], o.uv[4]))
+                else
+                    hit = imgui.ImageButton("##" .. id .. "_tex" .. i, tex.texId, consts.vec32)
+                end
                 imgui.SameLine()
             end
             if imgui.Selectable1(rtl(o.label) .. "##" .. id .. "_opt" .. i, o.value == cur or hot) then hit = true end
@@ -3092,17 +3267,19 @@ function windowUi.dwell(id, want, try, valueOf)
     end
 end
 
-windowUi.tex      = {open = {}, lock = {}, bufs = {}, cats = {}, opts = {}, fresh = {}, hot = {}, keys = {}, q = {}, tab = {}, scroll = {},
+windowUi.tex      = {open = {}, lock = {}, bufs = {}, cats = {}, opts = {}, fresh = {}, hot = {}, keys = {}, q = {}, tab = {}, scroll = {}, views = {}, rgb = {}, rgbEdit = {},
                      shown = {}, dwell = {}, tried = {}, drawn = {}, frame = 0}
 windowUi.tryDelay = 0.25
 
 windowUi.texGroups = {
     mine   = "my configurations",
-    bat    = "Building Architect textures",
+    bat    = "vanilla building textures",
+    facade = "facades with windows",
     map    = "solid textures from the map",
     van    = "solid vanilla textures",
     allMap = "all the map's textures",
     allVan = "all vanilla textures",
+    atlas  = "atlases",
 }
 
 windowUi.texKindLabel = {wall = "walls", walk = "top surface", curb = "curb edge", roof = "roof"}
@@ -3147,6 +3324,36 @@ end
 windowUi.texStyleAxes = {wall = {"wall", "walk", "curb", "roof"}, walk = {"walk", "wall", "curb", "roof"},
                          curb = {"curb", "walk", "wall", "roof"}, roof = {"roof", "walk", "wall", "curb"}}
 
+function windowUi.vanOptions()
+    local list, out = {}, {}
+    for _, e in ipairs(buildArch.vanilla().list) do list[#list + 1] = {e = e, label = buildArch.labelOf(e.name)} end
+    table.sort(list, function(a, b) return a.label < b.label end)
+    for _, it in ipairs(list) do
+        local e   = it.e
+        local mat = buildArch.vanName(e.name)
+        if mat then
+            for i, sz in ipairs(e.sizes) do
+                local ou, ov = windowUi.vanAlign(e, sz)
+                out[#out + 1] = {value = texture.encode({mat = mat, u = sz.u, v = sz.v, rot = sz.rot, ou = ou, ov = ov, cell = e.cell, bays = e.bays}),
+                                 label = (#e.sizes > 1) and (it.label .. " " .. i) or it.label, mat = mat, path = e.img, van = e.name, u = sz.u, v = sz.v, rot = sz.rot,
+                                 ou = ou, ov = ov, cell = e.cell, bays = e.bays,
+                                 group = (e.group == "facades") and windowUi.texGroups.facade or windowUi.texGroups.bat}
+            end
+        end
+    end
+    return out
+end
+
+function windowUi.vanAlign(e, sz)
+    if not e.cell then return nil, nil end
+    return -sz.u / 2.0, sz.v / 2.0
+end
+
+function windowUi.vanTake(o)
+    local t = texture.parse(buildArch.useVan(o.van))
+    return t and texture.encode({mat = t.mat, u = o.u, v = o.v, rot = o.rot, ou = o.ou, ov = o.ov, cell = o.cell, bays = o.bays}) or nil
+end
+
 function windowUi.texOptions(kind, empty, all)
     local out, seen = {{label = lookup(empty)}}, {}
     local bats      = {}
@@ -3171,6 +3378,9 @@ function windowUi.texOptions(kind, empty, all)
         local copy = buildArch.copyName(name)
         add({value = "@" .. copy, label = buildArch.labelOf(name), mat = copy, bat = name, group = windowUi.texGroups.bat})
     end
+    if kind == "wall" then
+        for _, o in ipairs(windowUi.vanOptions()) do out[#out + 1] = o end
+    end
     local solid, rest = {}, {}
     for _, n in ipairs(scenetree.findClassObjects("Material") or {}) do
         if not bats[n] and not bats[n .. "_bat"] and not buildArch.isTex(n) then
@@ -3188,6 +3398,9 @@ function windowUi.texOptions(kind, empty, all)
     for _, n in ipairs(rest) do add({value = "@" .. n, label = buildArch.labelOf(n), mat = n, group = windowUi.texGroups.allMap}) end
     for _, e in ipairs(buildArch.allTextures()) do
         add({value = "@" .. e.name, label = e.label, mat = e.name, tex = e.name, path = e.path, group = windowUi.texGroups.allVan})
+    end
+    for _, a in ipairs(windowUi.atlasOptions()) do
+        out[#out + 1] = {value = a.value, label = a.label, mat = a.mat, tex = a.tex, group = windowUi.texGroups.atlas, alias = true}
     end
     return out
 end
@@ -3213,11 +3426,11 @@ function windowUi.texStore(kind, c)
     end
     local st = {material = c.mat, label = c.label, scale = {c.u, c.v}, rot = (rot ~= 0) and rot or nil,
                 off = (ou ~= 0 or ov ~= 0) and {ou, ov} or nil, also = (#also > 0) and also or nil, from = c.from,
-                weight = 0, color = {0.55, 0.55, 0.58}, config = true}
+                weight = 0, color = {0.55, 0.55, 0.58}, config = true, cell = c.cell}
     texture.pinDefault(data, kind)
     data[kind]        = data[kind] or {}
     data[kind].styles = data[kind].styles or {}
-    local key         = slug(c.label)
+    local key         = common.slug(c.label, "style")
     if data[kind].styles[key] then key = styleKeyFor(data, kind, c.mat, c.label, true) end
     data[kind].styles[key] = st
     if not commitConfig(data) then return nil end
@@ -3255,11 +3468,12 @@ function windowUi.texFromLib(key, kind)
         if not v then return nil end
         mat = texture.material(v)
     end
-    return windowUi.texStore(kind, {label = e.label, mat = mat, u = e.u, v = e.v, rot = e.rot, ou = e.ou, ov = e.ov, cats = e.cats, from = key})
+    return windowUi.texStore(kind, {label = e.label, mat = mat, u = e.u, v = e.v, rot = e.rot, ou = e.ou, ov = e.ov, cats = e.cats, from = key, cell = e.cell})
 end
 
 function windowUi.texTake(o, kind)
     if o.lib then return windowUi.texFromLib(o.lib, kind) end
+    if o.van then return windowUi.vanTake(o) end
     if o.bat then return buildArch.use(o.bat) end
     if o.tex and not buildArch.useTex(o.tex) then return nil end
     if o.value and o.value:sub(1, 1) == "@" then
@@ -3274,17 +3488,17 @@ function windowUi.texSave(kind, t, label, cats)
     local key = nil
     if src then
         local lib  = texture.library()
-        key        = texture.slug(label)
+        key        = common.slug(label, "config")
         local base = key
         local n    = 2
         while lib.configs[key] and lib.configs[key].label ~= label do
             key, n = base .. "_" .. n, n + 1
         end
         lib.configs[key] = {label = label, mat = t.mat, bat = src.bat, tex = src.tex, u = t.u, v = t.v,
-                            rot = texture.turnOf(t.rot), ou = t.ou or 0, ov = t.ov or 0, cats = cats}
+                            rot = texture.turnOf(t.rot), ou = t.ou or 0, ov = t.ov or 0, cats = cats, cell = t.cell, tint = t.tint}
         texture.saveLibrary()
     end
-    return windowUi.texStore(kind, {label = label, mat = t.mat, u = t.u, v = t.v, rot = t.rot, ou = t.ou, ov = t.ov, cats = cats, from = key})
+    return windowUi.texStore(kind, {label = label, mat = t.mat, u = t.u, v = t.v, rot = t.rot, ou = t.ou, ov = t.ov, cats = cats, from = key, cell = t.cell})
 end
 
 function windowUi.texStarred(o, kind)
@@ -3314,9 +3528,9 @@ function windowUi.texStar(o, kind)
 end
 
 function windowUi.thumb(o)
-    local mat = o.mat and (scenetree.findObject(o.mat) or (o.bat and scenetree.findObject(o.bat)))
-    if mat then return texFor(mat) end
-    if not o.path then return nil end
+    local mat = o.mat and (scenetree.findObject(o.mat) or (o.bat and scenetree.findObject(o.bat)) or (o.van and scenetree.findObject(o.van)))
+    local tex = mat and texFor(mat)
+    if tex or not o.path then return tex or nil end
     if matUi.texCache[o.path] == nil and matUi.texBudget < 5 then
         matUi.texBudget        = matUi.texBudget + 1
         local tex              = editor.texObj(o.path)
@@ -3337,7 +3551,11 @@ function windowUi.texPeek(o)
             mat          = texture.material(v)
             T.tried[mat] = true
         end
-        return texture.encode({mat = mat, u = e.u, v = e.v, rot = e.rot, ou = e.ou, ov = e.ov})
+        return texture.encode({mat = mat, u = e.u, v = e.v, rot = e.rot, ou = e.ou, ov = e.ov, cell = e.cell, tint = e.tint})
+    end
+    if o.van then
+        if not scenetree.findObject(o.mat) then T.tried[o.mat] = true end
+        return windowUi.vanTake(o)
     end
     if o.bat and not scenetree.findObject(o.mat) then T.tried[o.mat] = true end
     if o.tex and not scenetree.findObject(o.tex) then T.tried[o.tex] = true end
@@ -3387,7 +3605,7 @@ function windowUi.texPick(id, kind, cur, empty, shown, all, write)
             T.opts[id] = opts
             if fresh then
                 for _, o in ipairs(opts) do
-                    if o.value == cur and o.group then T.tab[kind] = o.group end
+                    if o.value == cur and o.group and not o.alias then T.tab[kind] = o.group end
                 end
             end
             groups   = windowUi.texGroupsOf(opts)
@@ -3418,7 +3636,7 @@ function windowUi.texPick(id, kind, cur, empty, shown, all, write)
         rows   = function(query)
             local rows = {}
             for _, o in ipairs(opts) do
-                if o.group and ((query == "" and o.group == tab) or (query ~= "" and texture.matches(query, o.label, o.mat))) then rows[#rows + 1] = o end
+                if o.group and ((query == "" and o.group == tab) or (query ~= "" and not o.alias and texture.matches(query, o.label, o.mat))) then rows[#rows + 1] = o end
             end
             return rows
         end,
@@ -3458,7 +3676,7 @@ function windowUi.texOf(value, kind)
     if not (st and st.material) then return nil end
     local su, sv = geometry.mr.styleScale(st, st.material)
     local off    = st.off or {}
-    return {mat = st.material, u = su, v = sv, rot = texture.turnOf(st.rot), ou = off[1] or 0, ov = off[2] or 0, label = st.label}
+    return {mat = st.base or st.material, u = su, v = sv, rot = texture.turnOf(st.rot), ou = off[1] or 0, ov = off[2] or 0, label = st.label, cell = st.cell, tint = st.tint}
 end
 
 function windowUi.texControls(id, kind, t, save)
@@ -3470,8 +3688,12 @@ function windowUi.texControls(id, kind, t, save)
         ui.iconItem(id .. "_rot", "tb_rotate_right", tr("turn the texture: %d degrees - click for %d", t.rot, (t.rot + 90) % 360), turned and on or nil),
         ui.iconItem(id .. "_size", "format_size", lookup("texture size"), T.open[id .. "_size"] and on or nil),
         ui.iconItem(id .. "_off", "fastTravel", lookup("texture offset"), (moved or T.open[id .. "_off"]) and on or nil),
+        ui.iconItem(id .. "_atlas", "grid_on", lookup("a part of the texture"), (t.cell or T.open[id .. "_atlas"]) and on or nil),
     }
-    if save then items[#items + 1] = ui.iconItem(id .. "_save", "Save", lookup("save as a configuration"), T.open[id .. "_save"] and on or nil) end
+    if save then
+        items[#items + 1] = ui.iconItem(id .. "_tint", "palette", lookup("a color over the texture"), (t.tint or T.open[id .. "_tint"]) and on or nil)
+        items[#items + 1] = ui.iconItem(id .. "_save", "Save", lookup("save as a configuration"), T.open[id .. "_save"] and on or nil)
+    end
     local hit = ui.row(items)
     if hit == id .. "_rot" then
         t.rot = (t.rot + 90) % 360
@@ -3483,20 +3705,21 @@ function windowUi.texControls(id, kind, t, save)
     local was = ui.open
     if T.open[id .. "_size"] and ui.beginProps(id .. "_sizep") then
         if T.lock[id] == nil then T.lock[id] = true end
+        local du, dv = geometry.mr.styleScale(nil, t.mat)
         ui.prop(lookup("repeat length (m)"))
-        local u = ui.number(id .. "_u", id .. "_udec", id .. "_uinc", t.u, 0.05, 100.0)
+        local u = ui.number(id .. "_u", id .. "_udec", id .. "_uinc", t.u, 0.05, 100.0, du)
         ui.prop(lookup("repeat width (m)"))
-        local v = ui.number(id .. "_v", id .. "_vdec", id .. "_vinc", t.v, 0.05, 100.0)
+        local v = ui.number(id .. "_v", id .. "_vdec", id .. "_vinc", t.v, 0.05, 100.0, dv)
         ui.prop("")
         local lh, lv = ui.check(id .. "_lock", "keep the ratio", T.lock[id])
         if lh then T.lock[id] = lv end
         ui.endProps()
         ui.open = was
         if u then
-            if T.lock[id] then t.v = math.floor(t.v * u / t.u * 1000 + 0.5) / 1000 end
+            if T.lock[id] then t.v = common.roundTo(t.v * u / t.u, 1000) end
             t.u, out = u, t
         elseif v then
-            if T.lock[id] then t.u = math.floor(t.u * v / t.v * 1000 + 0.5) / 1000 end
+            if T.lock[id] then t.u = common.roundTo(t.u * v / t.v, 1000) end
             t.v, out = v, t
         end
     end
@@ -3508,6 +3731,20 @@ function windowUi.texControls(id, kind, t, save)
         ui.endProps()
         ui.open = was
         if a then t.ou, out = a, t elseif b then t.ov, out = b, t end
+    end
+    if T.open[id .. "_atlas"] then
+        local nt = windowUi.atlasPanel(id, kind, t, not save)
+        ui.open  = was
+        if nt then out = nt end
+    end
+    if save and T.open[id .. "_tint"] then
+        local cur = t.tint and modules.hexColor(t.tint) or nil
+        local c   = windowUi.tintRow(id .. "_tintp", cur, nil)
+        if c == false then
+            t.tint, out = nil, t
+        elseif c then
+            t.tint, out = string.format("%02x%02x%02x", round(c[1] * 255), round(c[2] * 255), round(c[3] * 255)), t
+        end
     end
     if save and T.open[id .. "_save"] then
         if not T.bufs[id] then
@@ -3543,6 +3780,393 @@ function windowUi.texControls(id, kind, t, save)
     return out
 end
 
+function windowUi.atlasOptions()
+    local T     = windowUi.tex
+    local all   = scenetree.findClassObjects("Material") or {}
+    local packs = modules.atlases()
+    local key   = #all .. "|" .. tostring(packs) .. "|" .. tostring(buildArch.atlasTextures()) .. "|" .. tostring(buildArch.allTextures()) .. "|" .. math.floor(T.frame / 60)
+    if T.atlas and T.atlas.key == key then return T.atlas.opts end
+    local out, seen = {}, {}
+    local function add(o)
+        if seen[o.mat] then return end
+        seen[o.mat]   = true
+        out[#out + 1] = o
+    end
+    for _, a in ipairs(packs) do add({value = "@" .. a.mat, label = a.label, mat = a.mat, cols = a.cols, rows = a.rows, frames = a.frames, tags = {"packs"}}) end
+    local names, fr = {}, {}
+    for _, n in ipairs(all) do
+        local o   = scenetree.findObject(n)
+        local img = o and imageOf(o)
+        fr[n]     = img and buildArch.framesFor(img)
+        if n:lower():find("atlas", 1, true) or (img and img:lower():find("/materials/atlas/", 1, true)) or fr[n] then names[#names + 1] = n end
+    end
+    table.sort(names)
+    for _, n in ipairs(names) do add({value = "@" .. n, label = buildArch.labelOf(n), mat = n, frames = fr[n], tags = {"materials of the map"}}) end
+    for _, e in ipairs(buildArch.atlasTextures()) do
+        if not scenetree.findObject(e.src) then add({value = "@" .. e.name, label = e.label, mat = e.name, tex = e.name, frames = e.frames, tags = {"textures of the game"}}) end
+    end
+    for _, e in ipairs(buildArch.allTextures()) do
+        local f = buildArch.framesFor(e.path)
+        if f or (e.name .. " " .. tostring(e.path)):lower():find("atlas", 1, true) then add({value = "@" .. e.name, label = e.label, mat = e.name, tex = e.name, frames = f, tags = {"textures of the game"}}) end
+    end
+    T.atlas = {key = key, opts = out}
+    return out
+end
+
+function windowUi.framesOf(mat, opts)
+    for _, o in ipairs(opts) do
+        if o.mat == mat and o.frames then return o.frames end
+    end
+    local o   = scenetree.findObject(mat)
+    local img = o and imageOf(o)
+    return img and buildArch.framesFor(img) or nil
+end
+
+function windowUi.imageSize(mat)
+    local o    = scenetree.findObject(mat)
+    local path = o and imageOf(o)
+    if not path then return nil end
+    local hit = matUi.sizes[path]
+    if hit == nil then
+        hit        = false
+        local data = readFile(path)
+        if type(data) ~= "string" then
+            local alt = path:find("%.png$") and path:gsub("%.png$", ".dds") or path:gsub("%.dds$", ".png")
+            data      = readFile(alt)
+        end
+        local function le(k) return data:byte(k) + data:byte(k + 1) * 256 + data:byte(k + 2) * 65536 + data:byte(k + 3) * 16777216 end
+        local function be(k) return data:byte(k) * 16777216 + data:byte(k + 1) * 65536 + data:byte(k + 2) * 256 + data:byte(k + 3) end
+        if type(data) == "string" and #data >= 24 then
+            if data:sub(1, 4) == "DDS " then hit = {le(17), le(13)} end
+            if data:sub(2, 4) == "PNG" then hit = {be(17), be(21)} end
+        end
+        if hit and (hit[1] < 1 or hit[2] < 1) then hit = false end
+        matUi.sizes[path] = hit
+    end
+    return hit or nil
+end
+
+function windowUi.atlasRect(c)
+    if c[8] then return c[8], c[9], c[10], c[11] end
+    return c[3] / c[1], c[4] / c[2], (c[3] + c[5]) / c[1], (c[4] + c[6]) / c[2]
+end
+
+function windowUi.atlasEdges(id, t)
+    local c              = t.cell
+    local size           = windowUi.imageSize(t.mat)
+    local sx, sy         = size and size[1] or 100, size and size[2] or 100
+    local u0, v0, u1, v1 = windowUi.atlasRect(c)
+    local cur            = {u0 * sx, v0 * sy, u1 * sx, v1 * sy}
+    local grid           = {c[3] / c[1] * sx, c[4] / c[2] * sy, (c[3] + c[5]) / c[1] * sx, (c[4] + c[6]) / c[2] * sy}
+    local out            = nil
+    if not ui.beginProps(id .. "_edges") then return nil end
+    local unit = size and "pixels" or "percent of the image"
+    for k, f in ipairs({{"left", "left edge (%s)"}, {"top", "top edge (%s)"}, {"right", "right edge (%s)"}, {"bottom", "bottom edge (%s)"}}) do
+        ui.prop(tr(f[2], lookup(unit)))
+        local lim = (k % 2 == 1) and sx or sy
+        local v   = ui.number(id .. "_" .. f[1], id .. "_" .. f[1] .. "dec", id .. "_" .. f[1] .. "inc", round(cur[k]), 0, lim, round(grid[k]), 1)
+        if v then
+            cur[k] = v
+            out    = true
+        end
+    end
+    ui.endProps()
+    if not out then return nil end
+    local a, b, e, d = math.min(cur[1], cur[3]), math.min(cur[2], cur[4]), math.max(cur[1], cur[3]), math.max(cur[2], cur[4])
+    if e - a < 1 or d - b < 1 then return nil end
+    t.cell = {c[1], c[2], c[3], c[4], c[5], c[6], c[7], a / sx, b / sy, e / sx, d / sy}
+    return t
+end
+
+function windowUi.atlasClick(t, fr, u, v)
+    local c = t.cell
+    if u < 0 or v < 0 or u > 1 or v > 1 then return nil end
+    local best = nil
+    for _, r in ipairs(fr and fr.rects or {}) do
+        if u >= r[1] and u <= r[3] and v >= r[2] and v <= r[4] and (not best or (r[3] - r[1]) * (r[4] - r[2]) < (best[3] - best[1]) * (best[4] - best[2])) then best = r end
+    end
+    if best then
+        t.cell = {c[1], c[2], c[3], c[4], c[5], c[6], c[7], best[1], best[2], best[3], best[4]}
+        return t
+    end
+    local cols, rows = c[1], c[2]
+    local x, y       = math.min(cols - 1, math.floor(u * cols)), math.min(rows - 1, math.floor(v * rows))
+    local x0, y0     = x, y
+    local x1, y1     = x, y
+    if editor.keyModifiers.shift and not c[8] then
+        x0, y0 = math.min(c[3], x), math.min(c[4], y)
+        x1, y1 = math.max(c[3] + c[5] - 1, x), math.max(c[4] + c[6] - 1, y)
+    end
+    t.cell = {cols, rows, x0, y0, x1 - x0 + 1, y1 - y0 + 1, c[7]}
+    return t
+end
+
+function windowUi.atlasDrag(d, mu, mv, sx, sy)
+    local a      = d.rect
+    local cu, cv = math.max(0, math.min(1, mu)), math.max(0, math.min(1, mv))
+    local px     = common.roundTo
+    if d.mode == "new" then
+        local bu, bv = math.max(0, math.min(1, d.u)), math.max(0, math.min(1, d.v))
+        return {px(math.min(bu, cu), sx), px(math.min(bv, cv), sy), px(math.max(bu, cu), sx), px(math.max(bv, cv), sy)}
+    end
+    if d.mode == "move" then
+        local wu, wv = a[3] - a[1], a[4] - a[2]
+        local nu     = px(math.max(0, math.min(1 - wu, a[1] + mu - d.u)), sx)
+        local nv     = px(math.max(0, math.min(1 - wv, a[2] + mv - d.v)), sy)
+        return {nu, nv, math.min(1, nu + wu), math.min(1, nv + wv)}
+    end
+    local r = {a[1], a[2], a[3], a[4]}
+    if d.mode.l then r[1] = px(cu, sx) end
+    if d.mode.r then r[3] = px(cu, sx) end
+    if d.mode.u then r[2] = px(cv, sy) end
+    if d.mode.d then r[4] = px(cv, sy) end
+    return {math.min(r[1], r[3]), math.min(r[2], r[4]), math.max(r[1], r[3]), math.max(r[2], r[4])}
+end
+
+function windowUi.atlasZoom(V, k0, w, h, sx, sy, rect)
+    if not rect then
+        V.zoom, V.cx, V.cy = 1, 0.5, 0.5
+        return
+    end
+    local rw, rh = math.max(1e-4, rect[3] - rect[1]), math.max(1e-4, rect[4] - rect[2])
+    V.zoom       = math.max(1, math.min(32, math.min(w / (k0 * sx * rw * 1.4), h / (k0 * sy * rh * 1.4))))
+    V.cx, V.cy   = (rect[1] + rect[3]) / 2, (rect[2] + rect[4]) / 2
+end
+
+function windowUi.atlasCanvas(id, t, fr)
+    local T      = windowUi.tex
+    local c      = t.cell
+    local size   = windowUi.imageSize(t.mat)
+    local sx, sy = size and size[1] or 1024, size and size[2] or 1024
+    local w      = math.max(120, availWidth())
+    local h      = math.max(120, math.min(360, round(w * sy / sx)))
+    local V      = T.views[id] or {zoom = 1, cx = 0.5, cy = 0.5}
+    T.views[id]          = V
+    local k0             = math.min(w / sx, h / sy)
+    local r0, s0, r1, s1 = windowUi.atlasRect(c)
+    local zr             = ui.row({ui.act(id .. "_zin", iconOf.zoomIn, "zoom in"), ui.act(id .. "_zout", iconOf.zoomOut, "zoom out"),
+                                   ui.act(id .. "_zall", iconOf.zoomAll, "show the whole atlas"), ui.act(id .. "_zpart", iconOf.zoomPart, "zoom to the part")})
+    if zr == id .. "_zin" then V.zoom = math.min(32, V.zoom * 1.5) end
+    if zr == id .. "_zout" then V.zoom = math.max(1, V.zoom / 1.5) end
+    if zr == id .. "_zall" then windowUi.atlasZoom(V, k0, w, h, sx, sy, nil) end
+    if zr == id .. "_zpart" then windowUi.atlasZoom(V, k0, w, h, sx, sy, {r0, s0, r1, s1}) end
+    local k      = k0 * V.zoom
+    local hw, hh = w / (2 * k * sx), h / (2 * k * sy)
+    V.cx         = (hw >= 0.5) and 0.5 or math.max(hw, math.min(1 - hw, V.cx))
+    V.cy         = (hh >= 0.5) and 0.5 or math.max(hh, math.min(1 - hh, V.cy))
+    local o      = imgui.GetCursorScreenPos()
+    local ox, oy = o.x, o.y
+    local function scr(u, v) return ox + w / 2 + (u - V.cx) * sx * k, oy + h / 2 + (v - V.cy) * sy * k end
+    local function col(r, g, b, a) return imgui.GetColorU322(imgui.ImVec4(r, g, b, a)) end
+    local lim = {ox, oy, ox + w, oy + h}
+    local function line(a, b, e, f, cl, th) imgui.ImDrawList_AddLine(imgui.GetWindowDrawList(), imgui.ImVec2(a, b), imgui.ImVec2(e, f), cl, th or 1) end
+    local function box(a, b, e, f, cl, th)
+        local ca, ce = math.max(a, lim[1]), math.min(e, lim[3])
+        local cb, cf = math.max(b, lim[2]), math.min(f, lim[4])
+        if ca > ce or cb > cf then return end
+        if b >= lim[2] and b <= lim[4] then line(ca, b, ce, b, cl, th) end
+        if f >= lim[2] and f <= lim[4] then line(ca, f, ce, f, cl, th) end
+        if a >= lim[1] and a <= lim[3] then line(a, cb, a, cf, cl, th) end
+        if e >= lim[1] and e <= lim[3] then line(e, cb, e, cf, cl, th) end
+    end
+    local function fill(a, b, e, f, cl)
+        a, b, e, f = math.max(a, lim[1]), math.max(b, lim[2]), math.min(e, lim[3]), math.min(f, lim[4])
+        if e > a and f > b then imgui.ImDrawList_AddRectFilled(imgui.GetWindowDrawList(), imgui.ImVec2(a, b), imgui.ImVec2(e, f), cl) end
+    end
+    local u0, v0 = math.max(0, V.cx - hw), math.max(0, V.cy - hh)
+    local u1, v1 = math.min(1, V.cx + hw), math.min(1, V.cy + hh)
+    local x0, y0 = scr(u0, v0)
+    local x1, y1 = scr(u1, v1)
+    fill(ox, oy, ox + w, oy + h, col(0.08, 0.08, 0.08, 1))
+    lim       = {x0, y0, x1, y1}
+    local tex = windowUi.thumb({mat = t.mat})
+    if tex and tex.texId then
+        imgui.SetCursorScreenPos(imgui.ImVec2(x0, y0))
+        imgui.Image(tex.texId, imgui.ImVec2(x1 - x0, y1 - y0), imgui.ImVec2(u0, v0), imgui.ImVec2(u1, v1))
+    end
+    imgui.SetCursorScreenPos(imgui.ImVec2(ox, oy))
+    imgui.InvisibleButton(id .. "_canvas", imgui.ImVec2(w, h))
+    local hovered, active = imgui.IsItemHovered(), imgui.IsItemActive()
+    local m               = imgui.GetMousePos()
+    local mu, mv          = V.cx + (m.x - ox - w / 2) / (sx * k), V.cy + (m.y - oy - h / 2) / (sy * k)
+    local wheel           = imgui.GetIO().MouseWheel
+    if hovered and wheel ~= 0 and V.scroll then
+        imgui.SetScrollY(V.scroll)
+    else
+        V.scroll = imgui.GetScrollY()
+    end
+    if hovered and wheel ~= 0 then
+        local z    = math.max(1, math.min(32, V.zoom * 1.25 ^ wheel))
+        local nk   = k0 * z
+        V.cx, V.cy = mu - (m.x - ox - w / 2) / (sx * nk), mv - (m.y - oy - h / 2) / (sy * nk)
+        V.zoom     = z
+    end
+    if hovered and (imgui.IsMouseDown(1) or imgui.IsMouseDown(2)) then
+        if V.pan then V.cx, V.cy = V.cx - (m.x - V.pan[1]) / (sx * k), V.cy - (m.y - V.pan[2]) / (sy * k) end
+        V.pan = {m.x, m.y}
+    else
+        V.pan = nil
+    end
+    local ax, ay = scr(r0, s0)
+    local bx, by = scr(r1, s1)
+    if active and not V.drag then
+        local near = 6
+        local inX  = m.x >= ax - near and m.x <= bx + near
+        local inY  = m.y >= ay - near and m.y <= by + near
+        local l, r = inY and math.abs(m.x - ax) <= near, inY and math.abs(m.x - bx) <= near
+        local u, d = inX and math.abs(m.y - ay) <= near, inX and math.abs(m.y - by) <= near
+        local mode = "new"
+        if l or r or u or d then
+            mode = {l = l, r = r and not l, u = u, d = d and not u}
+        elseif m.x > ax and m.x < bx and m.y > ay and m.y < by then
+            mode = "move"
+        end
+        V.drag = {mode = mode, x = m.x, y = m.y, u = mu, v = mv, rect = {r0, s0, r1, s1}}
+    end
+    local out = nil
+    local d   = V.drag
+    if d then
+        if math.abs(m.x - d.x) + math.abs(m.y - d.y) > 3 then d.moved = true end
+        d.now = d.moved and windowUi.atlasDrag(d, mu, mv, sx, sy) or nil
+        if imgui.IsKeyPressed(imgui.GetKeyIndex(imgui.Key_Escape)) then
+            V.drag = nil
+            d.now  = nil
+        elseif not active then
+            V.drag = nil
+            if not d.moved then
+                out = windowUi.atlasClick(t, fr, d.u, d.v)
+            elseif d.now and (d.now[3] - d.now[1]) * sx >= 1 and (d.now[4] - d.now[2]) * sy >= 1 then
+                t.cell = {c[1], c[2], c[3], c[4], c[5], c[6], c[7], d.now[1], d.now[2], d.now[3], d.now[4]}
+                out    = t
+            end
+            d.now = nil
+        end
+    end
+    local sel = d and d.now or {r0, s0, r1, s1}
+    if out then sel = {windowUi.atlasRect(t.cell)} end
+    ax, ay         = scr(sel[1], sel[2])
+    bx, by         = scr(sel[3], sel[4])
+    local cax, cay = math.max(x0, math.min(x1, ax)), math.max(y0, math.min(y1, ay))
+    local cbx, cby = math.max(x0, math.min(x1, bx)), math.max(y0, math.min(y1, by))
+    local dim      = col(0, 0, 0, 0.55)
+    fill(x0, y0, x1, cay, dim)
+    fill(x0, cby, x1, y1, dim)
+    fill(x0, cay, cax, cby, dim)
+    fill(cbx, cay, x1, cby, dim)
+    local faint = col(1, 1, 1, 0.18)
+    for i = 1, c[1] - 1 do
+        local gx = scr(i / c[1], 0)
+        if gx > x0 and gx < x1 then line(gx, y0, gx, y1, faint) end
+    end
+    for i = 1, c[2] - 1 do
+        local _, gy = scr(0, i / c[2])
+        if gy > y0 and gy < y1 then line(x0, gy, x1, gy, faint) end
+    end
+    for _, r in ipairs(fr and fr.rects or {}) do
+        local fa, fb = scr(r[1], r[2])
+        local fe, ff = scr(r[3], r[4])
+        if hovered and not d and mu >= r[1] and mu <= r[3] and mv >= r[2] and mv <= r[4] then fill(fa, fb, fe, ff, col(1, 1, 1, 0.12)) end
+        box(fa, fb, fe, ff, col(1, 1, 1, 0.6), 1)
+    end
+    local orange = col(ui.orange.x, ui.orange.y, ui.orange.z, 1)
+    box(ax, ay, bx, by, orange, 2)
+    for _, hp in ipairs({{ax, ay}, {(ax + bx) / 2, ay}, {bx, ay}, {ax, (ay + by) / 2}, {bx, (ay + by) / 2}, {ax, by}, {(ax + bx) / 2, by}, {bx, by}}) do
+        if hp[1] >= x0 and hp[1] <= x1 and hp[2] >= y0 and hp[2] <= y1 then fill(hp[1] - 3, hp[2] - 3, hp[1] + 3, hp[2] + 3, orange) end
+    end
+    if hovered then
+        if d and d.now then
+            imgui.SetTooltip(rtl(tr("%d x %d pixels", round((d.now[3] - d.now[1]) * sx), round((d.now[4] - d.now[2]) * sy))))
+        elseif mu >= 0 and mu <= 1 and mv >= 0 and mv <= 1 then
+            imgui.SetTooltip(rtl(tr("pixel %d, %d", math.floor(mu * sx), math.floor(mv * sy))))
+        end
+    end
+    return out
+end
+
+function windowUi.atlasFrames(id, t, fr)
+    local c              = t.cell
+    local r0, s0, r1, s1 = windowUi.atlasRect(c)
+    local tex            = windowUi.thumb({mat = t.mat})
+    local size           = windowUi.imageSize(t.mat)
+    local aspect         = size and (size[2] / size[1]) or 1.0
+    local hit            = nil
+    local avail          = availWidth()
+    local used           = 0
+    for i, r in ipairs(fr.rects) do
+        local w   = math.max(16, math.min(96, round((r[3] - r[1]) * 192)))
+        local h   = math.max(16, math.min(96, round(w * (r[4] - r[2]) / (r[3] - r[1]) * aspect)))
+        local on  = math.abs(r[1] - r0) < 1e-4 and math.abs(r[2] - s0) < 1e-4 and math.abs(r[3] - r1) < 1e-4 and math.abs(r[4] - s1) < 1e-4
+        local fid = id .. "_frame_" .. i
+        if i > 1 and used + w < avail then imgui.SameLine() else used = 0 end
+        used = used + w + imgui.GetStyle().ItemSpacing.x
+        local done
+        if tex and tex.texId then
+            done = imgui.ImageButton(fid, tex.texId, imgui.ImVec2(w, h), imgui.ImVec2(r[1], r[2]), imgui.ImVec2(r[3], r[4]), on and ui.orange or imgui.ImVec4(0, 0, 0, 0),
+                                     on and imgui.ImVec4(1, 1, 1, 1) or imgui.ImVec4(0.6, 0.6, 0.6, 1))
+        else
+            if on then imgui.PushStyleColor2(imgui.Col_Button, ui.orange) end
+            done = imgui.Button(i .. "##" .. fid, imgui.ImVec2(w, h))
+            if on then imgui.PopStyleColor() end
+        end
+        if done then hit = r end
+    end
+    if not hit then return nil end
+    t.cell = {c[1], c[2], c[3], c[4], c[5], c[6], c[7], hit[1], hit[2], hit[3], hit[4]}
+    return t
+end
+
+function windowUi.atlasPanel(id, kind, t, parts)
+    local opts  = windowUi.atlasOptions()
+    local whole = t.cell == nil
+    if whole then t.cell = {1, 1, 0, 0, 1, 1, 0.01} end
+    local out = nil
+    local c   = t.cell
+    local o0  = nil
+    for _, e in ipairs(opts) do
+        if e.mat == t.mat then o0 = e end
+    end
+    local f0     = (o0 and o0.frames) or windowUi.framesOf(t.mat, opts)
+    local dc, dr = (o0 and o0.cols) or (f0 and f0.cols) or 4, (o0 and o0.rows) or (f0 and f0.rows) or 4
+    if ui.beginProps(id .. "_atlasp") then
+        ui.prop(lookup("columns"))
+        local a = ui.number(id .. "_cols", id .. "_colsdec", id .. "_colsinc", c[1], 1, 64, dc, 1)
+        ui.prop(lookup("rows"))
+        local b = ui.number(id .. "_rows", id .. "_rowsdec", id .. "_rowsinc", c[2], 1, 64, dr, 1)
+        ui.prop(lookup("edge margin (part of a cell)"))
+        local m = ui.number(id .. "_pad", id .. "_paddec", id .. "_padinc", c[7], 0.0, 0.45, 0.01, 0.01)
+        ui.endProps()
+        if a or b then
+            local cols, rows = round(a or c[1]), round(b or c[2])
+            t.cell           = {cols, rows, math.min(c[3], cols - 1), math.min(c[4], rows - 1), 1, 1, c[7], c[8], c[9], c[10], c[11]}
+            out              = t
+        elseif m then
+            t.cell = {c[1], c[2], c[3], c[4], c[5], c[6], m, c[8], c[9], c[10], c[11]}
+            out    = t
+        end
+    end
+    local fr = windowUi.framesOf(t.mat, opts)
+    text("click a cell, shift + click to take several. the texture repeats inside them at the repeat length and width. a short repeat on a big surface makes many triangles", ui.grey)
+    text("drag on the image to mark the part to use, drag inside it to move it, drag its edges or corners to change its size. the wheel zooms, the right button moves the view", ui.grey)
+    out = windowUi.atlasCanvas(id, t, fr) or out
+    if fr then
+        text("the atlas's own parts, from its definition", ui.grey)
+        out = windowUi.atlasFrames(id, t, fr) or out
+    end
+    text("an atlas that is not a grid: set the exact edges of the part to use", ui.grey)
+    out = windowUi.atlasEdges(id, t) or out
+    if parts then
+        local save = ui.row({ui.btnItem(lookup("save this part as a window"), id .. "_partwin"), ui.btnItem(lookup("save this part as a door"), id .. "_partdoor")})
+        tip("the marked part goes to the model list of the windows or the doors, under my parts. frame and size are set there")
+        if save then windowUi.savePart(t, (save == id .. "_partdoor") and "door" or "window") end
+    end
+    if not whole and ui.row({ui.act(id .. "_noatlas", iconOf.remove, "the whole texture, no atlas")}) then
+        t.cell = nil
+        out    = t
+    end
+    if whole and not out then t.cell = nil end
+    return out
+end
+
 function windowUi.cfgEdit(fn)
     local data = readStyles(cfgPath)
     if not data then
@@ -3556,9 +4180,8 @@ function windowUi.cfgEdit(fn)
 end
 
 function windowUi.configRows()
-    local rows, lib, keys = {}, texture.library().configs, {}
-    for k in pairs(lib) do keys[#keys + 1] = k end
-    table.sort(keys)
+    local rows, lib = {}, texture.library().configs
+    local keys      = tableKeysSorted(lib)
     for _, k in ipairs(keys) do rows[#rows + 1] = {id = "lib_" .. k, key = k, e = lib[k], cats = lib[k].cats or {}} end
     for _, ax in ipairs(texture.kinds) do
         local styles, sk = cfg and cfg[ax] and cfg[ax].styles or {}, {}
@@ -3669,15 +4292,17 @@ function windowUi.drawConfig(r)
     local sc  = e.scale or {}
     local off = e.off or {}
     local t   = {mat = e.mat or e.material, u = e.u or sc[1] or 1.0, v = e.v or sc[2] or sc[1] or 1.0, rot = texture.turnOf(e.rot),
-                 ou = e.ou or off[1] or 0, ov = e.ov or off[2] or 0}
+                 ou = e.ou or off[1] or 0, ov = e.ov or off[2] or 0, cell = e.cell}
     local nt  = windowUi.texControls(id, r.cats[1], t, false)
     if not nt then return end
     windowUi.configSet(r, function(st)
         local rot, moved = texture.turnOf(nt.rot), (nt.ou ~= 0 or nt.ov ~= 0)
         if st.material then
-            st.scale, st.rot, st.off = {nt.u, nt.v}, (rot ~= 0) and rot or nil, moved and {nt.ou, nt.ov} or nil
+            st.scale, st.rot, st.off, st.cell = {nt.u, nt.v}, (rot ~= 0) and rot or nil, moved and {nt.ou, nt.ov} or nil, nt.cell
+            st.material                       = nt.mat
         else
-            st.u, st.v, st.rot, st.ou, st.ov = nt.u, nt.v, rot, nt.ou, nt.ov
+            st.u, st.v, st.rot, st.ou, st.ov, st.cell = nt.u, nt.v, rot, nt.ou, nt.ov, nt.cell
+            st.mat                                    = nt.mat
         end
     end)
 end
@@ -3764,11 +4389,186 @@ function windowUi.applyModule(fl, path)
     fl.dae     = path
     local w, h = modules.hole(path or "")
     if w then
-        fl.style, fl.width, fl.height = "rect", w, h
+        fl.width, fl.height = w, h
+        fl.style, fl.rise   = modules.shape(path)
     end
 end
 
+function windowUi.keepStyle(v, old)
+    local a = old and modules.atlasOf(old)
+    if not (a and v and modules.atlasOf(v)) then return v end
+    return modules.variant(v, {frame = a.frame and a.frame.key or false, form = a.form or false, winColor = a.colors.win or false, frameColor = a.colors.frame or false})
+end
+
+windowUi.frameForms = {"ring", "sill", "lintel", "quoins", "keystone"}
+windowUi.formLabels = {ring = "plain frame", sill = "with a sill", lintel = "with a sill and a lintel", quoins = "with corner stones", keystone = "with a keystone"}
+
+windowUi.colorFile = "/settings/mage/colors.json"
+windowUi.colorMax  = 3
+windowUi.rgbFlags  = imgui.ColorEditFlags_NoInputs
+
+function windowUi.recentColors()
+    local T = windowUi.tex
+    if T.recent then return T.recent end
+    T.recent = {}
+    local d  = readJson(windowUi.colorFile)
+    for _, c in ipairs(d and type(d.recent) == "table" and d.recent or {}) do
+        local r, g, b = type(c) == "table" and tonumber(c[1]), type(c) == "table" and tonumber(c[2]), type(c) == "table" and tonumber(c[3])
+        if r and g and b and #T.recent < windowUi.colorMax then T.recent[#T.recent + 1] = {math.max(0, math.min(1, r)), math.max(0, math.min(1, g)), math.max(0, math.min(1, b))} end
+    end
+    return T.recent
+end
+
+function windowUi.keepColor(c, live)
+    local T    = windowUi.tex
+    local list = windowUi.recentColors()
+    local function same(a) return math.abs(a[1] - c[1]) < 0.002 and math.abs(a[2] - c[2]) < 0.002 and math.abs(a[3] - c[3]) < 0.002 end
+    if live and T.recentLive == live and list[1] then table.remove(list, 1) end
+    for i = #list, 1, -1 do
+        if same(list[i]) then table.remove(list, i) end
+    end
+    table.insert(list, 1, {c[1], c[2], c[3]})
+    while #list > windowUi.colorMax do table.remove(list) end
+    T.recentLive = live
+    writeJson(windowUi.colorFile, {recent = list})
+end
+
+function windowUi.tintRow(id, cur, base)
+    local T     = windowUi.tex
+    local fh    = imgui.GetFrameHeight()
+    local list  = windowUi.recentColors()
+    local items = {ui.btnItem(lookup("as in the game"), id .. "_def", (not cur) and ui.pick or ui.off, (not cur) and ui.white or ui.grey)}
+    for i, c in ipairs(list) do
+        local on          = cur and math.abs(cur[1] - c[1]) < 0.003 and math.abs(cur[2] - c[2]) < 0.003 and math.abs(cur[3] - c[3]) < 0.003
+        items[#items + 1] = {w = fh, draw = function()
+            local hit = imgui.ColorButton("##" .. id .. "_rec" .. i, color4(c), imgui.ColorEditFlags_NoAlpha, imgui.ImVec2(fh, fh))
+            if on then imgui.ImDrawList_AddRect(imgui.GetWindowDrawList(), imgui.GetItemRectMin(), imgui.GetItemRectMax(), imgui.GetColorU322(ui.pick), 0, 0, 2) end
+            return hit and (id .. "_rec" .. i) or nil
+        end}
+    end
+    local buf = T.rgb[id]
+    if not buf then
+        buf       = imgui.ArrayFloat(3)
+        T.rgb[id] = buf
+    end
+    if not T.rgbEdit[id] then
+        local now              = cur or base or {1, 1, 1}
+        buf[0], buf[1], buf[2] = now[1], now[2], now[3]
+    end
+    items[#items + 1] = {w = fh, draw = function()
+        if imgui.ColorEdit3("##" .. id .. "_rgb", buf, windowUi.rgbFlags) then T.rgbEdit[id] = true end
+    end}
+    local hit = ui.row(items)
+    local out = nil
+    if hit == id .. "_def" then
+        T.recentLive = nil
+        out          = false
+    elseif hit then
+        local c      = list[tonumber(hit:match("_rec(%d+)$"))]
+        T.recentLive = nil
+        windowUi.keepColor(c)
+        out = {c[1], c[2], c[3]}
+    end
+    if T.rgbEdit[id] and not imgui.IsAnyMouseDown() and not imgui.IsAnyItemActive() then
+        T.rgbEdit[id] = nil
+        local c       = {buf[0], buf[1], buf[2]}
+        windowUi.keepColor(c, id)
+        out = c
+    end
+    return out
+end
+
+function windowUi.modelOption(path, labelOf)
+    local o = {value = path, label = (labelOf or modules.label)(path), tags = modules.tagsOf(path)}
+    local a = modules.atlasOf(path)
+    if a then
+        local r      = a.def.rect
+        o.mat, o.img = a.def.mat, a.def.img
+        o.uv         = {r[1], r[2], r[1] + r[3], r[2] + r[4]}
+        o.box        = imgui.ImVec2(math.max(12, math.min(48, round(32 * r[3] / r[4]))), 32)
+    end
+    return o
+end
+
+function windowUi.modelOptions(kind, only)
+    local opts = {}
+    for _, path in ipairs(modules.list(kind)) do
+        if not only or only(path) then opts[#opts + 1] = windowUi.modelOption(path) end
+    end
+    return opts
+end
+
+function windowUi.styleOptions(list, none)
+    local opts = {{value = "0", label = lookup(none)}}
+    for _, st in ipairs(list) do
+        local o = {value = st.key, label = lookup(st.label), tags = st.tags, mat = st.mat}
+        if st.rect then
+            local r = st.rect
+            o.uv    = {r[1], r[2], r[1] + r[3], r[2] + r[4]}
+            o.img   = st.img
+            o.box   = imgui.ImVec2(math.max(12, math.min(48, round(32 * r[3] / r[4]))), 32)
+        end
+        opts[#opts + 1] = o
+    end
+    return opts
+end
+
+function windowUi.savePart(t, kind)
+    local r0, s0, r1, s1 = windowUi.atlasRect(t.cell)
+    local size           = windowUi.imageSize(t.mat)
+    local aspect         = ((s1 - s0) / math.max(1e-6, r1 - r0)) * (size and (size[2] / size[1]) or 1.0)
+    local w, h           = 0.9, 0.9 * aspect
+    if kind == "door" then w, h = 2.1 / math.max(1e-6, aspect), 2.1 end
+    w, h       = math.max(0.1, math.min(20.0, w)), math.max(0.1, math.min(20.0, h))
+    local name = string.format("%s %.2f %.2f", t.mat, r0, s0)
+    local path = modules.addPart(kind, t.mat, {r0, s0, r1 - r0, s1 - s0}, common.roundTo(w, 100), common.roundTo(h, 100), name)
+    statusText = path and tr("saved to my parts: %s", modules.label(path)) or tr("could not write %s", modules.partsFile)
+    return path
+end
+
+function windowUi.atlasLook(pre, at, name, push)
+    local function style(key, list, none, cur, field)
+        local opts = windowUi.styleOptions(list, none)
+        ui.prop(lookup(key))
+        if ui.backIcon(pre .. field .. "_back", cur ~= nil) then
+            push({[field] = false})
+            statusText = tr("%s: %s", name, lookup(none))
+        end
+        local picked, value = windowUi.picker(pre .. field, nil, cur and cur.key or "0", opts, nil, function(v)
+            push({[field] = (v ~= "0") and v or false})
+        end)
+        if picked and value then statusText = tr("%s: %s", name, windowUi.nameOf(value, opts)) end
+    end
+    local function tint(key, field, cur, base)
+        ui.prop(lookup(key))
+        local c = ui.backIcon(pre .. field .. "tint_back", cur ~= nil) and false or nil
+        if c == nil then c = windowUi.tintRow(pre .. field .. "tint", cur, base) end
+        if c ~= nil then
+            push({[field .. "Color"] = c})
+            statusText = tr("%s: %s", name, lookup(key))
+        end
+    end
+    local drawn = at.def.parts ~= nil or at.def.mirror == true or at.def.open ~= nil
+    if not drawn then style("frame", modules.frames(), "no frame", at.frame, "frame") end
+    if at.frame and not drawn then
+        local opts = {}
+        for _, k in ipairs(windowUi.frameForms) do opts[#opts + 1] = {value = k, label = lookup(windowUi.formLabels[k])} end
+        ui.prop(lookup("frame shape"))
+        if ui.backIcon(pre .. "form_back", (at.form or "ring") ~= "ring") then
+            push({form = false})
+            statusText = tr("%s: %s", name, lookup(windowUi.formLabels.ring))
+        end
+        local picked, value = windowUi.picker(pre .. "form", nil, at.form or "ring", opts, nil, function(v)
+            push({form = (v ~= "ring") and v or false})
+        end)
+        if picked and value then statusText = tr("%s: %s", name, windowUi.nameOf(value, opts)) end
+    end
+    tint("window color", "win", at.colors.win, at.def.tint)
+    if at.frame and not drawn then tint("frame color", "frame", at.colors.frame, at.frame.tint) end
+end
+
 function windowUi.lineLabel(fl)
+    if fl.park then return lookup("parking") end
     if fl.at then return lookup("door") end
     return tr("windows %s m above the floor", string.format("%g", fl.sill))
 end
@@ -3794,7 +4594,7 @@ function windowUi.inherit(cfg, base)
     if not base then return cfg end
     cfg.depth, cfg.margin, cfg.floorGap, cfg.sink = base.depth, base.margin, base.floorGap, base.sink
     cfg.faces, cfg.walls, cfg.mods, cfg.off       = {}, {}, {}, {}
-    for _, k in ipairs(window.modKeys) do cfg.mods[k] = window.cleanMod(base.mods[k]) end
+    for _, k in ipairs(window.allKeys()) do cfg.mods[k] = window.cleanMod(base.mods[k]) end
     for _, k in ipairs(window.faceKeys) do
         cfg.faces[k] = base.faces[k]
         cfg.walls[k] = base.walls[k]
@@ -3822,11 +4622,47 @@ function windowUi.pickLook(pid, ids, key, label, empty, kind)
     end
 end
 
+windowUi.backStates = {{key = "wall", label = "a wall right behind", icon = iconOf.niche},
+                       {key = "hall", label = "a dark entrance hall", icon = iconOf.backHall},
+                       {key = "open", label = "open, for an interior of your own", icon = iconOf.through}}
+windowUi.backAuto   = {key = "auto", label = "by the model: a hall behind an open door", icon = iconOf.door}
+
+function windowUi.wallBehind(fl)
+    if fl.back then return fl.back == "wall" end
+    return not modules.openDoor(fl.dae or "")
+end
+
+function windowUi.backLabel(key)
+    for _, st in ipairs(windowUi.backStates) do
+        if st.key == key then return st.label end
+    end
+    return windowUi.backAuto.label
+end
+
+function windowUi.rowDefault(cfg, fl)
+    if cfg.plain then
+        local d = window.newFloor("round")
+        d.kind  = fl.kind
+        return d
+    end
+    local d = building.defaultWindows(fl.at ~= nil).floors[1]
+    if fl.park then windowUi.makePark(d) end
+    return d
+end
+
+windowUi.doorFields = {width = "opening width", height = "opening height", sill = "bottom of the opening above the floor"}
+
 function windowUi.drawOpening(id, cfg, k, pre, edit)
     local fl      = cfg.floors[k]
     local door    = fl.at ~= nil
     local name    = windowUi.lineLabel(fl)
+    local def     = windowUi.rowDefault(cfg, fl)
     local changed = false
+    local function put(apply)
+        if edit then return edit(apply) end
+        apply(fl)
+        changed = true
+    end
     if not ui.beginProps(pre .. "props") then return false end
     if door and not edit then
         ui.prop(lookup("position along the face (0 = start, 1 = end)"))
@@ -3837,6 +4673,15 @@ function windowUi.drawOpening(id, cfg, k, pre, edit)
         end
     end
     ui.prop(lookup("shape"))
+    local defKind = gateUi.kindOf(def)
+    if ui.backIcon(pre .. "style_back", gateUi.kindOf(fl) ~= defKind) then
+        put(function(r)
+            gateUi.setKind(r, defKind)
+            r.rise = def.rise
+            if defKind == "rect" then windowUi.applyModule(r, def.dae) else r.dae = nil end
+        end)
+        statusText = tr("%s: %s", name, lookup(windowUi.labels[defKind]))
+    end
     local kind = windowUi.kindButton(pre .. "style", fl)
     if kind then
         gateUi.setKind(fl, kind)
@@ -3845,33 +4690,79 @@ function windowUi.drawOpening(id, cfg, k, pre, edit)
         changed    = true
     end
     local mk = door and "doors" or "windows"
-    if window.modOf(cfg, mk) and fl.style == "rect" then
-        local opts = {}
-        for _, path in ipairs(modules.list(mk)) do opts[#opts + 1] = {value = path, label = modules.label(path)} end
+    local at = fl.dae and modules.atlasOf(fl.dae)
+    if window.modOf(cfg, mk) and (fl.style == "rect" or fl.dae) then
+        local opts = windowUi.modelOptions(mk, fl.park and modules.rolls)
         ui.prop(lookup("model"))
-        local picked, value = windowUi.picker(pre .. "model", nil, fl.dae and modules.resolve(fl.dae) or nil, opts, (not fl.dae) and lookup("choose a model") or nil, function(v)
-            if edit then return edit(function(r) windowUi.applyModule(r, v) end) end
+        local cur = fl.dae and modules.resolve(fl.dae) or nil
+        if ui.backIcon(pre .. "model_back", def.dae ~= nil and cur ~= modules.resolve(def.dae)) then
+            put(function(r) windowUi.applyModule(r, def.dae) end)
+            statusText = tr("%s: %s", name, modules.label(def.dae))
+        end
+        local shown         = (not fl.dae) and lookup("choose a model") or (at and modules.label(fl.dae)) or nil
+        local picked, value = windowUi.picker(pre .. "model", nil, cur, opts, shown, function(v)
+            local function apply(r) windowUi.applyModule(r, windowUi.keepStyle(v, r.dae)) end
+            if edit then return edit(apply) end
             if not windowUi.trying() then
-                windowUi.applyModule(fl, v)
+                apply(fl)
                 changed = true
                 return
             end
             local c = window.parse(window.encode(cfg))
-            windowUi.applyModule(c.floors[k], v)
+            apply(c.floors[k])
             windowUi.write(id, c)
         end)
         if picked and value then statusText = tr("%s: %s", name, modules.label(value)) end
     end
-    local locked = window.modOf(cfg, mk) ~= nil and fl.dae ~= nil and fl.style == "rect"
+    if at and window.modOf(cfg, mk) then
+        local function push(o)
+            local function apply(r)
+                if r.dae and modules.atlasOf(r.dae) then windowUi.applyModule(r, modules.variant(r.dae, o)) end
+            end
+            if edit then return edit(apply) end
+            if not windowUi.trying() then
+                apply(fl)
+                changed = true
+                return
+            end
+            local c = window.parse(window.encode(cfg))
+            apply(c.floors[k])
+            windowUi.write(id, c)
+        end
+        windowUi.atlasLook(pre, at, name, push)
+        if at.def.mine and not edit and ui.row({ui.act(pre .. "partdel", iconOf.remove, "remove this part from my parts")}) then
+            if modules.removePart(fl.dae) then
+                fl.dae     = nil
+                changed    = true
+                statusText = lookup("removed from my parts")
+            else
+                statusText = tr("could not write %s", modules.partsFile)
+            end
+        end
+    end
+    if door and not fl.park then
+        local states = {windowUi.backAuto}
+        for _, st in ipairs(windowUi.backStates) do states[#states + 1] = st end
+        ui.prop(lookup("behind the opening"))
+        local hit = ui.cycle(pre .. "behind", "behind the opening", states, fl.back or "auto", nil, "auto")
+        tip("what is seen through a door that stands open. by the model: a dark entrance hall behind a door model that leaves its opening open, a wall right behind any other")
+        if hit then
+            put(function(r) r.back = (hit ~= "auto") and hit or nil end)
+            statusText = tr("%s: %s", lookup("behind the opening"), lookup(windowUi.backLabel(hit)))
+        end
+    end
+    local locked = window.modOf(cfg, mk) ~= nil and fl.dae ~= nil and not at
     for _, f in ipairs(windowUi.rowFields) do
         local skip = ((door or fl.count) and f.key == "gap") or (locked and (f.key == "width" or f.key == "height"))
         if not skip then
-            ui.prop(lookup(f.label))
-            local v = windowUi.number(pre .. f.key, fl[f.key], f.key)
+            local label = door and windowUi.doorFields[f.key] or f.label
+            ui.prop(lookup(label))
+            local v = windowUi.number(pre .. f.key, fl[f.key], f.key, def[f.key])
             if v then
                 fl[f.key]  = v
                 changed    = true
-                statusText = tr("%s set to %s", lookup(f.label), string.format("%g", v))
+                if at and (f.key == "width" or f.key == "height") then windowUi.applyModule(fl, modules.variant(fl.dae, {w = fl.width, h = fl.height})) end
+                statusText = tr("%s set to %s", lookup(label), string.format("%g", v))
             end
         end
     end
@@ -3881,22 +4772,83 @@ function windowUi.drawOpening(id, cfg, k, pre, edit)
         textv(tr("%s x %s m, from the game's file", string.format("%g", rw), string.format("%g", rh)), ui.grey)
     end
     if windowUi.drawRowMore(fl, pre, cfg.margin) then changed = true end
-    ui.prop(lookup("texture"))
-    local picked, value = windowUi.texField(pre .. "wallf", "wall", fl.wall, "as the face", nil, nil, function(v)
-        if edit then return edit(function(r) r.wall = (v ~= "") and v or nil end) end
-        if not windowUi.trying() then
-            fl.wall, changed = (v ~= "") and v or nil, true
-            return
+    if not fl.park then
+        local modeled = window.modOf(cfg, mk) and fl.dae and modules.model(fl.dae) and not modules.flat(fl.dae) and not modules.onFace(fl.dae)
+        local walled  = door and modeled and fl.face ~= "start" and fl.face ~= "end" and windowUi.wallBehind(fl)
+        if walled then
+            local g0 = window.limits.wallGap[3]
+            ui.prop(lookup("from the door to the wall behind it"))
+            local v = windowUi.number(pre .. "wallgap", fl.wallGap or g0, "wallGap", g0)
+            tip("how far behind the door's back the wall closes the opening")
+            if v then
+                put(function(r)
+                    r.wallGap = (math.abs(v - g0) > 1e-9) and v or nil
+                    r.depth   = nil
+                end)
+                statusText = tr("%s set to %s", lookup("from the door to the wall behind it"), string.format("%g", v))
+            end
+        else
+            local d0 = window.depths(cfg)[fl.face or "right"]
+            ui.prop(lookup("depth of the opening"))
+            local v = windowUi.number(pre .. "depth", fl.depth or d0, "depth", d0)
+            if v then
+                put(function(r) r.depth = (math.abs(v - d0) > 1e-9) and v or nil end)
+                statusText = tr("%s set to %s", lookup("depth of the opening"), string.format("%g", v))
+            end
         end
-        local c          = window.parse(window.encode(cfg))
-        c.floors[k].wall = (v ~= "") and v or nil
-        windowUi.write(id, c)
-    end)
-    tip("the config's wall materials or Building Architect's; the windows' own texture wins over its face's")
-    if picked then
-        statusText = tr("%s: %s", name, windowUi.texLabel(value, "wall", "as the face"))
-    elseif value then
-        statusText = value
+        if modeled then
+            local label = door and "how deep the door sits in the wall" or "how deep the window sits in the wall"
+            local base  = door and 0.0 or cfg.sink
+            ui.prop(lookup(label))
+            local s = windowUi.number(pre .. "sink", fl.sink or base, "sink", base)
+            if s then
+                put(function(r) r.sink = (math.abs(s - base) > 1e-9) and s or nil end)
+                statusText = tr("%s set to %s", lookup(label), string.format("%g", s))
+            end
+        end
+        ui.prop(lookup("sides of the opening"))
+        if ui.backIcon(pre .. "tex_back", fl.tex ~= nil) then
+            put(function(r) r.tex = nil end)
+            statusText = tr("%s: %s", lookup("sides of the opening"), lookup("as the wall"))
+        end
+        local pickedT, valueT = windowUi.texField(pre .. "tex", "wall", fl.tex, "as the wall", nil, nil, function(v)
+            if edit then return edit(function(r) r.tex = (v ~= "") and v or nil end) end
+            if not windowUi.trying() then
+                fl.tex, changed = (v ~= "") and v or nil, true
+                return
+            end
+            local c         = window.parse(window.encode(cfg))
+            c.floors[k].tex = (v ~= "") and v or nil
+            windowUi.write(id, c)
+        end)
+        if pickedT then
+            statusText = tr("%s: %s", lookup("sides of the opening"), windowUi.texLabel(valueT, "wall", "as the wall"))
+        elseif valueT then
+            statusText = valueT
+        end
+    end
+    if not door then
+        ui.prop(lookup("texture"))
+        if ui.backIcon(pre .. "wallf_back", fl.wall ~= nil) then
+            put(function(r) r.wall = nil end)
+            statusText = tr("%s: %s", name, lookup("as the face"))
+        end
+        local picked, value = windowUi.texField(pre .. "wallf", "wall", fl.wall, "as the face", nil, nil, function(v)
+            if edit then return edit(function(r) r.wall = (v ~= "") and v or nil end) end
+            if not windowUi.trying() then
+                fl.wall, changed = (v ~= "") and v or nil, true
+                return
+            end
+            local c          = window.parse(window.encode(cfg))
+            c.floors[k].wall = (v ~= "") and v or nil
+            windowUi.write(id, c)
+        end)
+        tip("the config's wall materials or Building Architect's; the windows' own texture wins over its face's")
+        if picked then
+            statusText = tr("%s: %s", name, windowUi.texLabel(value, "wall", "as the face"))
+        elseif value then
+            statusText = value
+        end
     end
     ui.endProps()
     if changed and not edit then windowUi.write(id, cfg) end
@@ -3911,7 +4863,25 @@ function windowUi.rowsOf(cfg)
     return out
 end
 
-function windowUi.freeAt(cfg, face)
+function windowUi.freeAt(cfg, face, L, w)
+    if L and w then
+        local span = L - 2.0 * ((cfg.margin or 0.0) + (cfg.depth or 0.0))
+        local used = {}
+        for _, f in ipairs(cfg.floors) do
+            if f.at and (f.face or "right") == face then
+                local c         = f.width / 2.0 + (span - f.width) * f.at
+                used[#used + 1] = {c - f.width / 2.0 - windowUi.doorGap, c + f.width / 2.0 + windowUi.doorGap}
+            end
+        end
+        table.sort(used, function(a, b) return a[1] < b[1] end)
+        local best, at, from = -1, nil, 0.0
+        for k = 1, #used + 1 do
+            local to = used[k] and used[k][1] or span
+            if to - from >= w and to - from > best and span > w then best, at = to - from, ((from + to) / 2.0 - w / 2.0) / (span - w) end
+            from = math.max(from, used[k] and used[k][2] or span)
+        end
+        if at then return common.roundTo(clamp(at, 0.0, 1.0), 1000) end
+    end
     local ats = {0.0, 1.0}
     for _, f in ipairs(cfg.floors) do
         if f.at and (f.face or "right") == face then ats[#ats + 1] = f.at end
@@ -3922,8 +4892,10 @@ function windowUi.freeAt(cfg, face)
     for i = 1, #ats - 1 do
         if ats[i + 1] - ats[i] > best then best, at = ats[i + 1] - ats[i], (ats[i] + ats[i + 1]) / 2.0 end
     end
-    return math.floor(at * 1000 + 0.5) / 1000
+    return common.roundTo(at, 1000)
 end
+
+windowUi.doorGap = 0.3
 
 function windowUi.drawRows(id, ids)
     local cfg  = windowUi.read(id)
@@ -4027,9 +4999,10 @@ end
 -- BUILDINGS
 -- =============================================================================
 
-local buildingUi = {current = nil, sel = {}, multi = false, mod = "windows", doorSel = {}, view = nil, picked = nil, open = false,
+local buildingUi = {current = nil, sel = {}, multi = false, mod = "windows", doorPick = nil, view = nil, picked = nil, open = false,
                     goneAt = -math.huge, goneEvery = 0.5, goneShells = nil, goneKeys = nil, optsCache = nil, optsAge = 1.0,
-                    push = nil, pushStep = true, viewMin = 20.0, viewTilt = math.rad(20.0), partId = nil, pushFrom = false, pickWas = nil, wins = {}}
+                    push = nil, pushStep = true, viewMin = 20.0, viewTilt = math.rad(20.0), partId = nil, pushFrom = false, pickWas = nil, wins = {},
+                    follow = true, lookMin = 6.0, turnStep = 15.0, movedAt = -math.huge, poses = {}}
 
 function buildingUi.cameraSpot()
     local p = core_camera.getPosition()
@@ -4042,6 +5015,37 @@ function buildingUi.focus(id)
     local pos  = v.center + v.right * (dist * math.cos(buildingUi.viewTilt)) + vec3(0, 0, dist * math.sin(buildingUi.viewTilt))
     local rot  = quatFromDir(v.center - pos)
     core_camera.setPosRot(0, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, rot.w)
+end
+
+function buildingUi.aim(lo, hi, dir)
+    local c    = (lo + hi) / 2.0
+    local dist = math.max(buildingUi.lookMin, (hi - lo):length() * 1.2)
+    local pos  = c + dir * (dist * math.cos(buildingUi.viewTilt)) + vec3(0, 0, dist * math.sin(buildingUi.viewTilt))
+    local rot  = quatFromDir(c - pos)
+    core_camera.setPosRot(0, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, rot.w)
+end
+
+function buildingUi.lookKeys(keys)
+    local lo, hi    = vec3(math.huge, math.huge, math.huge), vec3(-math.huge, -math.huge, -math.huge)
+    local faces, fn = {}, nil
+    for _, key in ipairs(keys) do
+        local fid, face           = key:match("^(%d+)|(.+)$")
+        fid                       = tonumber(fid)
+        local lines, base, top    = building.faceLines(fid)
+        if lines and lines[face] then
+            for _, p in ipairs(lines[face]) do
+                lo = vec3(math.min(lo.x, p.x), math.min(lo.y, p.y), math.min(lo.z, base))
+                hi = vec3(math.max(hi.x, p.x), math.max(hi.y, p.y), math.max(hi.z, top))
+            end
+            faces[face], fn = true, fid
+        end
+    end
+    if lo.x == math.huge then return end
+    local one = nil
+    for f in pairs(faces) do one = (one == nil) and f or false end
+    local dir = one and building.faceDir(fn, one)
+    if not dir then dir = building.view(fn).right end
+    buildingUi.aim(lo, hi, dir)
 end
 
 function buildingUi.isOn(id)
@@ -4117,15 +5121,13 @@ function buildingUi.drawSaved(lib, id)
             statusText = "could not write the saved buildings file"
         end
     end
-    local names = {}
-    for k in pairs(lib.items) do names[#names + 1] = k end
-    table.sort(names)
+    local names = tableKeysSorted(lib.items)
     local function entry(label, id, on)
         return ui.btnItem(label, id, on and ui.pick or ui.off, on and ui.white or ui.grey)
     end
     local hit = ui.row({entry(lookup("MaGE's defaults"), "bldsaveddef", lib.default == nil)})
     if hit and building.editSaved(function(d) d.default = nil end) then statusText = lookup("'create a building' makes MaGE's defaults") end
-    local gen, marked = type(lib.gen) == "table" and lib.gen or {}, 0
+    local gen, marked = lib.gen, 0
     for k, n in ipairs(names) do
         local ptr  = imgui.BoolPtr(gen[n] == true)
         local mark = ui.markItem("bldsavedgen_" .. k, "in the generator", ptr)
@@ -4137,7 +5139,6 @@ function buildingUi.drawSaved(lib, id)
         elseif hit == "bldsavedgen_" .. k then
             local on = ptr[0]
             if building.editSaved(function(d)
-                d.gen    = type(d.gen) == "table" and d.gen or {}
                 d.gen[n] = on or nil
             end) then
                 statusText = on and tr("%s is in the generator", n) or tr("%s is out of the generator", n)
@@ -4145,7 +5146,7 @@ function buildingUi.drawSaved(lib, id)
         elseif hit then
             if building.editSaved(function(d)
                 d.items[n] = nil
-                if type(d.gen) == "table" then d.gen[n] = nil end
+                d.gen[n]   = nil
             end) then
                 statusText = tr("building %s deleted", n)
             end
@@ -4160,7 +5161,7 @@ function buildingUi.drawSaved(lib, id)
 end
 
 function buildingUi.watchFrom(root)
-    buildingUi.view = {root = root, sel = table.concat(getSelection(), ",")}
+    buildingUi.view = {root = root, sel = table.concat(preview.selectedIds(), ",")}
 end
 
 function buildingUi.group(root)
@@ -4182,6 +5183,7 @@ function buildingUi.show(root)
     local status = preview.renderGroup(fn)
     preview.setLive(true)
     buildingUi.watchFrom(fn()[1] or root)
+    for _, st in pairs(ui.stick) do st.view = nil end
     return status
 end
 
@@ -4200,7 +5202,7 @@ end
 function buildingUi.staticOf(id)
     if classOf(id) ~= "TSStatic" and classOf(id) ~= "Prefab" then return nil end
     local pre, n = geometry.mr.daePrefix .. "b", objName(id)
-    return n:sub(1, #pre) == pre and building.ofKey(n:sub(#pre + 1)) or nil
+    return n:startswith(pre) and building.ofKey(n:sub(#pre + 1)) or nil
 end
 
 function buildingUi.wholeOf(sel)
@@ -4225,7 +5227,7 @@ function buildingUi.oneBuilding(sel)
 end
 
 function buildingUi.render()
-    local sel  = getSelection()
+    local sel  = preview.selectedIds()
     local root = (#sel == 1 and buildingUi.staticOf(sel[1])) or buildingUi.wholeOf(sel) or buildingUi.oneBuilding(sel)
     if not root then return buildingUi.showRoads(sel) end
     return buildingUi.show(root)
@@ -4244,16 +5246,16 @@ end
 
 function buildingUi.select(id, edit)
     buildingUi.current = id
-    for _, k in ipairs(ui.keep and ui.keep.peek and ui.keep.ids or {}) do preview.peekSource(k, false) end
+    ui.unpeek()
     ui.keep = nil
     if not id then
         editor.clearObjectSelection()
         return
     end
     if edit then
-        preview.peekSource(id, true)
+        local hid = ui.peek({id})
         enterEditMode("meshRoadEditMode")
-        ui.keep = {ids = {id}, frames = 10, peek = true}
+        ui.keep = {ids = {id}, frames = 10, hid = hid}
     end
     editor.selectObjects({id})
 end
@@ -4284,8 +5286,9 @@ function buildingUi.pickerOpts(list)
     if c and c.list == list and os.clock() - c.at < buildingUi.optsAge then return c.opts end
     local opts = {}
     for _, b in ipairs(list) do
-        local name      = objName(b.id)
-        opts[#opts + 1] = {value = b.id, label = tr("%s - %d floors", name ~= "" and name or tostring(b.id), b.floors)}
+        local name = objName(b.id)
+        local size = (b.floors <= 2 and "low (1-2 floors)") or (b.floors <= 5 and "middle (3-5 floors)") or "tall (6 floors or more)"
+        opts[#opts + 1] = {value = b.id, label = tr("%s - %d floors", name ~= "" and name or tostring(b.id), b.floors), tags = {size, town.bent(b.id) and "bent along a road" or nil}}
     end
     buildingUi.optsCache = {list = list, at = os.clock(), opts = opts}
     return opts
@@ -4308,7 +5311,9 @@ function buildingUi.drawPicker(id)
         buildingUi.focus(value)
         local data = building.dataOf(value)
         local obj  = data and scenetree.findObject(geometry.mr.daePrefix .. geometry.mr.buildingCell(data.key))
-        editor.selectObjects(obj and {obj:getID()} or buildingUi.floorsOf(value))
+        local own = {}
+        for _, f in ipairs(obj and {} or buildingUi.floorsOf(value)) do if not store.isGhost(f) then own[#own + 1] = f end end
+        editor.selectObjects(obj and {obj:getID()} or own)
         buildingUi.picked = obj and obj:getID() or nil
         statusText        = tr("%s shown", windowUi.nameOf(value, opts))
     end
@@ -4367,8 +5372,7 @@ end
 
 function buildingUi.pick(keys)
     if not buildingUi.multi then
-        local cur, same = 0, true
-        for _ in pairs(buildingUi.sel) do cur = cur + 1 end
+        local cur, same = tableSize(buildingUi.sel), true
         for _, k in ipairs(keys) do
             if not buildingUi.sel[k] then same = false end
         end
@@ -4468,8 +5472,6 @@ function buildingUi.linkedIds(ids)
     return out
 end
 
-windowUi.linkFn = buildingUi.linked
-
 function buildingUi.writeCells(ids, list, fn, link, byFloor)
     local base, byFid, order = windowUi.base(ids, ids[1]), {}, {}
     for _, c in ipairs(link and buildingUi.linked(list, link, byFloor) or list) do
@@ -4487,6 +5489,7 @@ function buildingUi.writeCells(ids, list, fn, link, byFloor)
                 c.floors = {}
             end
             for _, cell in ipairs(byFid[fid]) do fn(c, cell.face, cell) end
+            windowUi.sortRows(c)
             writeField(fid, fieldOf.windows, window.encode(c))
         end
     end)
@@ -4559,6 +5562,47 @@ buildingUi.modList = {
     {key = "roofdish", label = "satellite dishes on the roof"},
 }
 
+function buildingUi.allMods()
+    local out = {}
+    for _, m in ipairs(buildingUi.modList) do out[#out + 1] = m end
+    for _, it in ipairs(modules.customs()) do out[#out + 1] = {key = it.key, label = it.name} end
+    return out
+end
+
+buildingUi.anchorWord = {windows = "the windows", doors = "the doors", wall = "the walls", corner = "the corners", top = "the flat top", edge = "the top edge"}
+buildingUi.atWord     = {over = "over", under = "under", beside = "beside", front = "in front", on = "on"}
+
+function buildingUi.noteOf(key)
+    local it = modules.custom(key)
+    if not it then return buildingUi.notes[key] end
+    return tr("one of my objects: %s %s", lookup(buildingUi.atWord[it.at]), lookup(buildingUi.anchorWord[it.anchor]))
+end
+
+function buildingUi.drawCustom(ids, list, key)
+    local it    = modules.custom(key)
+    local alone = buildingUi.trimAlone(ids, list, key)
+    local m     = buildingUi.firstCfg(list).mods[key]
+    if (it.anchor == "windows" or it.anchor == "doors") and not alone then
+        buildingUi.modCount(ids, list, key, "every", (it.anchor == "doors") and "at every n-th door" or "at every n-th window", 1)
+    end
+    if it.at == "beside" and not alone then
+        ui.prop(lookup("side"))
+        local hit = ui.cycle("bldhand_" .. key, "side", {{key = "right", label = "right", icon = "mage.side_right"}, {key = "left", label = "left", icon = "mage.side_left"},
+                                                         {key = "both", label = "both sides", icon = "mage.side_both"}}, m.hand or it.hand, nil, it.hand)
+        if hit then
+            buildingUi.writeCells(ids, buildingUi.floorsIn(list), function(c) c.mods[key].hand = (hit ~= it.hand) and hit or nil end, key, true)
+            statusText = tr("%s: %s", lookup("side"), lookup(hit == "both" and "both sides" or hit))
+        end
+    end
+    if (it.anchor == "wall" or it.anchor == "edge") and not alone then buildingUi.modNumber(ids, list, key, "step", "space between them") end
+    if it.anchor == "wall" and not alone then buildingUi.modNumber(ids, list, key, "margin", "margin at the ends of each face") end
+    if it.anchor == "top" and not alone then buildingUi.modCount(ids, list, key, "count", "how many", 1) end
+    if it.anchor ~= "top" then buildingUi.modNumber(ids, list, key, "gap", (it.anchor == "wall") and "height above the floor's bottom" or "gap", it.gap) end
+    buildingUi.modNumber(ids, list, key, "lift", "height up or down")
+    if it.anchor ~= "top" then buildingUi.modNumber(ids, list, key, "out", "distance out from the wall") end
+    buildingUi.drawPins(ids, list, key)
+end
+
 buildingUi.notes = {
     windows    = "no windows, only openings in the wall, or openings with the window chosen here",
     doors      = "the doors' openings only, or with the door chosen here. doors are added in the cell of their face",
@@ -4572,8 +5616,8 @@ buildingUi.notes = {
     roofborder = "along the top. by default only on the top floor",
     roof       = "a pitched roof, by default only on the top floor. a lower floor partly under the one above: mark it, switch the roof on and keep it to part of the floor",
     gutter     = "along the eaves of a pitched roof. their material is the top surface's unless you pick one. mark a face to keep them to it. the downpipes are their own model",
-    ac         = "beside the windows, at the window's bottom. with no room beside a window it goes under it, or is left out. chosen in the world it goes anywhere on the walls",
-    dish       = "high on the wall, its bracket between two windows. by default only on the top floor. chosen in the world it goes anywhere on the walls",
+    ac         = "beside the windows, at the window's bottom. with no room beside a window it goes under it, or is left out. by default not on the ground floor. chosen in the world it goes anywhere on the walls",
+    dish       = "high on the wall, its bracket between two windows. never on a floor under a pitched roof, so it does not show through the tiles. chosen in the world it goes anywhere on the walls",
     awning     = "over the windows, as wide as the window and a little more. by default on every floor. chosen in the world it slides along its wall and up or down",
     flowers    = "under the windows, not where there are balconies. chosen in the world it slides along its wall and up or down",
     pots       = "on the top of the floor, along its edge. by default only on the top floor, and not under a pitched roof. chosen in the world it slides along the edge",
@@ -4594,7 +5638,7 @@ function buildingUi.cellLabel(c, face)
         if fl.at and (fl.face or "right") == face then doors = doors + 1 end
     end
     local own = c and c.walls[face] ~= nil
-    for _, key in ipairs(window.modKeys) do
+    for _, key in ipairs(window.allKeys()) do
         if c and c.mods[key].faces[face] ~= nil and key ~= "windows" then own = true end
     end
     local out = lookup(word)
@@ -4605,10 +5649,6 @@ function buildingUi.cellLabel(c, face)
     return out, tipText
 end
 
-buildingUi.viewStates = {{key = "bones", label = "show the skeleton", icon = iconOf.meshes}, {key = "body", label = "show the building", icon = iconOf.buildings},
-                         {key = "both", label = "show both", icon = iconOf.render}, {key = "none", label = "hide both", icon = iconOf.clearPreview}}
-buildingUi.viewLabel  = {bones = "show the skeleton", body = "show the building", both = "show both", none = "hide both"}
-
 function buildingUi.shells(id)
     local floors = buildingUi.floorsOf(id)
     local home   = building.homeOf(id)
@@ -4617,29 +5657,14 @@ function buildingUi.shells(id)
     return floors, preview.meshList(floors), pf
 end
 
-function buildingUi.viewOf(id)
-    local floors, meshes, pf = buildingUi.shells(id)
-    local bones, body        = false, false
-    for _, f in ipairs(floors) do
-        local o = scenetree.findObjectById(f)
-        if o and o.hidden ~= true then bones = true end
+function buildingUi.unpack(id)
+    local ids = building.unpack(building.group(id))
+    for _, fid in ipairs(ids) do
+        local o = live(fid)
+        if o then o.hidden = true end
     end
-    for _, m in ipairs(meshes) do
-        if m.hidden ~= true then body = true end
-    end
-    if #meshes == 0 and pf then body = pf.hidden ~= true end
-    return (bones and body) and "both" or (bones and "bones") or (body and "body") or "none"
-end
-
-function buildingUi.setView(id, state)
-    local floors, meshes, pf = buildingUi.shells(id)
-    local bones, body        = state == "bones" or state == "both", state == "body" or state == "both"
-    for _, f in ipairs(floors) do
-        local o = scenetree.findObjectById(f)
-        if o then o.hidden = not bones end
-    end
-    for _, m in ipairs(meshes) do m.hidden = not body end
-    if pf then pf.hidden = (#meshes > 0) or not body end
+    srcCache.key = nil
+    return building.homeOf(ids[1])
 end
 
 function buildingUi.syncGone()
@@ -4649,64 +5674,125 @@ function buildingUi.syncGone()
     local pre         = geometry.mr.daePrefix .. "b"
     local shells      = {}
     for _, nm in ipairs(scenetree.findClassObjects("Prefab") or {}) do
-        if nm:sub(1, #pre) == pre then shells[nm:sub(#pre + 1)] = true end
+        if nm:startswith(pre) then shells[nm:sub(#pre + 1)] = true end
     end
     local keys = {}
     for _, e in ipairs(building.index().list) do
         if not e.data.below and not e.data.host then keys[e.data.key] = e.id end
     end
-    preview.pruneGone()
+    local _, lost                              = preview.pruneGone()
     local wasShells, wasKeys                   = buildingUi.goneShells, buildingUi.goneKeys
     buildingUi.goneShells, buildingUi.goneKeys = shells, keys
-    if not wasShells then return end
-    local gone = {}
+    local gone, seen                           = {}, {}
+    local function drop(id)
+        if seen[id] then return end
+        seen[id]        = true
+        gone[#gone + 1] = id
+    end
+    for _, id in ipairs(lost) do
+        if building.index().byId[id] then drop(building.homeOf(id)) end
+    end
+    wasShells, wasKeys = wasShells or shells, wasKeys or keys
     for key in pairs(wasShells) do
-        if not shells[key] and keys[key] and wasKeys[key] then gone[#gone + 1] = keys[key] end
+        if not shells[key] and keys[key] and wasKeys[key] then drop(keys[key]) end
     end
     for key in pairs(shells) do
         local o = wasKeys[key] and not keys[key] and scenetree.findObject(pre .. key)
         if o then
             o:delete()
+            common.collide()
             shells[key] = nil
         end
     end
     if #gone == 0 then return end
+    local packed = {}
     transaction("MageRemoveBuilding", function()
         for _, id in ipairs(gone) do
-            for _, fid in ipairs(building.group(id)) do common.deleteWithUndo(fid) end
+            for _, fid in ipairs(building.group(id)) do
+                if store.isGhost(fid) then packed[#packed + 1] = fid else common.deleteWithUndo(fid) end
+            end
         end
     end)
+    building.dropGhosts(packed)
     building.index(true)
-    if buildingUi.current and not scenetree.findObjectById(buildingUi.current) then buildingUi.current = nil end
+    if buildingUi.current and not store.find(buildingUi.current) then buildingUi.current = nil end
     dirty()
     statusText = tr("%d buildings removed: their objects were deleted in the world", #gone)
+end
+
+function buildingUi.poseOf(obj)
+    local t = obj:getTransform()
+    local p = t:getColumn(3)
+    local x = t:getColumn(0)
+    return {x = p.x, y = p.y, z = p.z, a = math.atan2(x.y, x.x), m = t}
+end
+
+function buildingUi.setPose(id, pose)
+    local obj = live(id)
+    if obj then obj:setTransform(pose.m) end
+    buildingUi.poses[id] = pose
+end
+
+function buildingUi.syncMoved()
+    local now = os.clock()
+    if imgui.IsAnyMouseDown() or now - buildingUi.movedAt < buildingUi.goneEvery then return end
+    buildingUi.movedAt = now
+    local pre          = geometry.mr.daePrefix .. "b"
+    local poses, moved = {}, {}
+    for _, nm in ipairs(scenetree.findClassObjects("Prefab") or {}) do
+        local obj = nm:startswith(pre) and scenetree.findObject(nm)
+        if obj then
+            local id, pose = obj:getID(), buildingUi.poseOf(obj)
+            local was      = buildingUi.poses[id]
+            poses[id]      = pose
+            if was and (math.abs(pose.x - was.x) + math.abs(pose.y - was.y) + math.abs(pose.z - was.z) > 1e-4 or math.abs(pose.a - was.a) > 1e-5) then
+                local home = building.ofKey(nm:sub(#pre + 1))
+                if home then moved[#moved + 1] = {id = id, home = home, was = was, now = pose} end
+            end
+        end
+    end
+    buildingUi.poses = poses
+    if #moved == 0 then return end
+    for _, mv in ipairs(moved) do mv.list = building.carry(building.group(mv.home), mv.was, mv.now) end
+    editor.history:commitAction("MageCarryBuilding", {moved = moved}, function(data)
+        for _, mv in ipairs(data.moved) do
+            building.applyShapes(mv.list, "old")
+            buildingUi.setPose(mv.id, mv.was)
+        end
+    end, function(data)
+        for _, mv in ipairs(data.moved) do
+            building.applyShapes(mv.list, "new")
+            buildingUi.setPose(mv.id, mv.now)
+        end
+    end)
+    dirty()
+    statusText = tr("%d buildings moved: their MeshRoads moved with them", #moved)
 end
 
 function buildingUi.drawGrid(ids)
     local faces   = window.faceKeys
     local covered = {}
     local none    = #buildingUi.selected(ids) == 0
-    local items   = {ui.textItem(rtl("floors and faces")), ui.iconItem("bldfaceinfo", iconOf.help, "?", nil, ui.icon),
-                     ui.act("bldrender", iconOf.render, "render the building"),
-                     ui.iconItem("bldpickworld", iconOf.pickWorld, lookup("choose in the world"), buildingUi.picking() and ui.white or nil, ui.icon,
-                                 buildingUi.picking() and ui.pick or nil,
-                                 lookup(buildingUi.picking() and "choose in the world: on - a click on the building marks what it hits, shift or ctrl adds. click to stop"
-                                        or "choose in the world: a click on a wall, a floor's top or a balcony marks it in the table. a window or a door is also chosen on its own, to move, remove or change it"))}
-    items[2].tip = "how to tell the faces apart: look at the No Texture writing on the MeshRoad and go clockwise:\n"
-                   .. "right - the face where the writing faces right\nstart - the next face, to its left\n"
-                   .. "left - the face where the writing faces left\nend - the next face, to its left"
-    items[3].tip = "renders this building again with auto refresh, if it stopped rendering"
-    local view   = ui.cycleItem("bldshow", "what is shown", buildingUi.viewStates, buildingUi.viewOf(ids[1]))
-    items[5]     = view
-    local top    = ui.row(items)
-    if top == "bldshow" then
-        buildingUi.setView(ids[1], view.next)
-        statusText = lookup(buildingUi.viewLabel[view.next])
-    elseif top == "bldpickworld" then
-        buildingUi.pickMode(not buildingUi.picking())
-    elseif top == "bldrender" then
-        statusText = buildingUi.show(ids[1]) or ""
-    end
+    local items   = {ui.textItem(rtl("floors and faces")), ui.iconItem("bldfaceinfo", iconOf.help, "?", nil, ui.icon)}
+    items[2].tip  = "how to tell the faces apart: look at the No Texture writing on the MeshRoad and go clockwise:\n"
+                    .. "right - the face where the writing faces right\nstart - the next face, to its left\n"
+                    .. "left - the face where the writing faces left\nend - the next face, to its left"
+    ui.row(items)
+    local picking = buildingUi.picking()
+    local function show() return buildingUi.show(ids[1]) end
+    local floors, meshes, pf = buildingUi.shells(ids[1])
+    local green              = getFlagCols().on
+    local items              = {{id = "bldrender", icon = iconOf.renderAgain, label = "render the building", tint = (#meshes > 0 and preview.isLive()) and green or nil,
+                                 tip = "renders this building again with auto refresh, if it stopped rendering", run = function() statusText = show() or "" end},
+                                {id = "bldpickworld", icon = iconOf.pickOf.buildings, label = "choose in the world", tint = picking and green or nil,
+                                 tip = picking and "choose in the world: on - a click on the building marks what it hits, shift or ctrl adds. click to stop"
+                                       or "choose in the world: renders the building, then a click on a wall, a floor's top or a balcony marks it in the table. a window or a door is also chosen on its own, to move, remove or change it",
+                                 run = function()
+                                     if not picking then statusText = show() or "" end
+                                     buildingUi.pickMode(not picking)
+                                 end}}
+    for _, e in ipairs(ui.viewEntries("buildings", "bld", floors, meshes, pf, show)) do items[#items + 1] = e end
+    ui.offer("buildings", items)
     local hit
     local function cell(label, id, bg, fg, tipText)
         return function()
@@ -4757,9 +5843,13 @@ function buildingUi.drawGrid(ids)
     elseif hit:sub(1, 5) == "brow_" then
         local k   = tonumber(hit:sub(6))
         local fid = ids[k]
-        if not buildingUi.multi and buildingUi.rowFull(fid) and not buildingUi.editing(fid) then return buildingUi.editNodes(ids, k) end
         for _, face in ipairs(faces) do keys[#keys + 1] = buildingUi.key(fid, face) end
+        if not buildingUi.multi and buildingUi.rowFull(fid) and not buildingUi.editing(fid) then
+            if buildingUi.follow then buildingUi.lookKeys(keys) end
+            return buildingUi.editNodes(ids, k)
+        end
         buildingUi.pick(keys)
+        if buildingUi.follow and next(buildingUi.sel) then buildingUi.lookKeys(keys) end
         if buildingUi.rowFull(fid) then buildingUi.editNodes(ids, k) end
         return
     else
@@ -4767,10 +5857,11 @@ function buildingUi.drawGrid(ids)
         keys[1]       = buildingUi.key(ids[tonumber(k)], face)
     end
     buildingUi.pick(keys)
+    if buildingUi.follow and next(buildingUi.sel) then buildingUi.lookKeys(keys) end
 end
 
 function buildingUi.editing(fid)
-    local sel = getSelection()
+    local sel = preview.selectedIds()
     return #sel == 1 and sel[1] == building.driver(fid) and gateUi.inMeshRoadEditor()
 end
 
@@ -4797,6 +5888,9 @@ function buildingUi.drawBar(ids, list, k)
     local moving = buildingUi.push and buildingUi.push.kind == "move"
     items[#items + 1] = ui.iconItem("bldmove", iconOf.movePart, lookup("move this part"), moving and ui.white or nil, ui.icon, moving and ui.pick or nil,
                                     lookup(moving and "move this part: on - click to stop" or "move this part with the gizmo"))
+    local follow      = buildingUi.follow
+    items[#items + 1] = ui.iconItem("bldfollow", iconOf.focus, lookup("the camera goes to what is chosen"), follow and ui.white or ui.grey, ui.icon, follow and ui.pick or nil,
+                                    tr("%s: %s - click for %s", lookup("the camera goes to what is chosen"), lookup(follow and "on" or "off"), lookup(follow and "off" or "on")))
     if list[k].kind ~= "main" then items[#items + 1] = ui.act("bldremovepart", iconOf.remove, "remove this part") end
     items[1].tip = "a new floor goes on top, a copy of the top floor without its door, its bottom held on the floor below"
     items[3].tip = "a smaller unit next to this part, on its right side, with its own floors and roof. move it to any wall with the gizmo"
@@ -4814,6 +5908,8 @@ function buildingUi.drawBar(ids, list, k)
         end
     elseif hit == "bldmove" then
         if moving then buildingUi.stopPush() else buildingUi.startMove(list, k) end
+    elseif hit == "bldfollow" then
+        buildingUi.follow = not follow
     elseif hit == "bldremovepart" then
         buildingUi.stopPush()
         preview.clearPreview()
@@ -4877,16 +5973,16 @@ function buildingUi.drawLook(ids)
     ui.endProps()
 end
 
-function buildingUi.drawFloors(rows)
+function buildingUi.drawFloors(rows, whole)
     if not section("floor", true) then return end
-    local one   = (#rows == 1) and rows[1] or nil
+    local one   = (#rows == 1 and not whole) and rows[1] or nil
     local items = {}
     if one then
         items[1] = ui.act("bldup", iconOf.up, "move this floor up")
         items[2] = ui.act("blddown", iconOf.down, "move this floor down")
     end
-    items[#items + 1] = ui.iconItem("blddel", iconOf.remove, (#rows > 1) and tr("remove %d floors", #rows) or lookup("remove this floor"), nil, ui.icon)
-    local hit = ui.row(items)
+    if not whole then items[#items + 1] = ui.iconItem("blddel", iconOf.remove, (#rows > 1) and tr("remove %d floors", #rows) or lookup("remove this floor"), nil, ui.icon) end
+    local hit = (#items > 0) and ui.row(items) or nil
     if hit == "bldup" or hit == "blddown" then
         buildingUi.floorAction(one, (hit == "bldup") and 1 or -1)
         buildingUi.sel = {}
@@ -4897,7 +5993,11 @@ function buildingUi.drawFloors(rows)
         buildingUi.sel = {}
         return
     end
+    local mixed = false
+    for _, fid in ipairs(rows) do mixed = mixed or math.abs(building.height(fid) - building.height(rows[1])) > 1e-6 end
+    if mixed then text("the floors have different heights: a height set here goes to all of them", ui.orange) end
     if not ui.beginProps("bldfloor") then return end
+    if not whole then windowUi.pickLook("bldrowwalk", rows, "walk", "roof", "the config's top surface", "walk") end
     ui.prop(lookup("floor height"))
     local h = ui.number("bldheight", "bldheightdec", "bldheightinc", building.height(rows[1]), 0.5, 100.0, building.defaults.floor)
     if h then
@@ -4907,6 +6007,13 @@ function buildingUi.drawFloors(rows)
     local b = one and building.dataOf(one)
     if b and b.below then
         ui.prop(lookup("hold on the floor below"))
+        local loose = false
+        for _, key in ipairs(building.snapKeys) do loose = loose or b.snap[key] == false end
+        if ui.backIcon("bldsnap_back", loose) then
+            for _, key in ipairs(building.snapKeys) do b.snap[key] = true end
+            building.setData(one, b)
+            statusText = tr("%s: %s", lookup("hold on the floor below"), lookup("default"))
+        end
         local labels = {height = "height", path = "path", width = "width"}
         local list   = {}
         for _, key in ipairs(building.snapKeys) do list[#list + 1] = {"bldsnap_" .. key, labels[key], b.snap[key]} end
@@ -4956,7 +6063,7 @@ end
 function buildingUi.modelPicker(ids, key, list)
     if buildingUi.trimKeys[key] and buildingUi.trimChosen(key) then
         local opts = {}
-        for _, path in ipairs(trims.list(key)) do opts[#opts + 1] = {value = path, label = trims.label(path)} end
+        for _, path in ipairs(trims.list(key)) do opts[#opts + 1] = {value = path, label = trims.label(path), tags = trims.tagsOf(path)} end
         buildingUi.ownProp(ids, list, key, "dae", "section")
         local picked, value = windowUi.picker("bldmodel_" .. key, nil, select(3, trims.of(key, buildingUi.trimView(list, key).dae)), opts, nil, function(v)
             buildingUi.trimWrite(ids, list, key, nil, function(t) t.dae = v end)
@@ -4994,9 +6101,18 @@ function buildingUi.modelPicker(ids, key, list)
             if cur == nil then cur = v elseif cur ~= v then mixed = true end
         end
     end
-    local opts = {}
+    local opts    = {}
     local labelOf = buildingUi.trimKeys[key] and trims.label or modules.label
-    for _, path in ipairs(buildingUi.trimKeys[key] and trims.list(key) or modules.list(key)) do opts[#opts + 1] = {value = path, label = labelOf(path)} end
+    local def     = (not buildingUi.trimKeys[key] and key ~= "windows" and key ~= "doors") and modules.defaults[key] or nil
+    local function option(path)
+        if buildingUi.trimKeys[key] then return {value = path, label = labelOf(path), tags = trims.tagsOf(path)} end
+        return windowUi.modelOption(path)
+    end
+    for _, path in ipairs(buildingUi.trimKeys[key] and trims.list(key) or modules.list(key)) do
+        opts[#opts + 1] = option(path)
+        if path == def then def = nil end
+    end
+    if def then table.insert(opts, 1, option(def)) end
     ui.prop(lookup(buildingUi.trimKeys[key] and "section" or "model"))
     local shown         = mixed and lookup("(mixed)") or ((not cur) and lookup("choose a model")) or ((#opts == 0) and labelOf(cur)) or nil
     local function put(c, v)
@@ -5014,6 +6130,13 @@ function buildingUi.modelPicker(ids, key, list)
         end
         return false
     end
+    local defv = (buildingUi.trimKeys[key] and select(3, trims.of(key, nil))) or (key == "windows" and building.defaults.win) or (key == "doors" and building.defaults.door)
+                 or modules.defaults[key]
+    local away = mixed or (defv ~= nil and cur ~= nil and cur ~= false and cur ~= (buildingUi.trimKeys[key] and defv or modules.resolve(defv)))
+    if ui.backIcon("bldmodel_" .. key .. "_back", away) then
+        buildingUi.writeCells(ids, floors, function(c) put(c, defv) end, key, true)
+        statusText = tr("%s: %s", lookup(buildingUi.trimKeys[key] and "section" or "model"), labelOf(defv))
+    end
     local picked, value = windowUi.picker("bldmodel_" .. key, nil, cur or nil, opts, shown, function(v)
         buildingUi.writeCells(ids, floors, function(c, _, cell)
             if not windowUi.trying() or used(c, cell.fid) then put(c, v) end
@@ -5027,7 +6150,7 @@ buildingUi.ownKinds  = {balcony = true, awning = true, flowers = true, ac = true
                         roofac = true, roofdish = true, pipe = true}
 buildingUi.ownFields = {trim    = {"lift", "from", "to", "deep", "tall", "wide", "grate", "out", "taperA", "taperB", "bulge", "flatten", "peak"},
                         balcony = {"lift", "out", "wide"}, awning = {"lift", "out", "wide"}, flowers = {"lift"}, ac = {"lift"}, dish = {"lift"},
-                        stairs  = {"lift", "out"}, pillar = {"out"}}
+                        stairs  = {"lift", "out"}, pillar = {"out"}, custom = {"gap", "lift", "out"}}
 
 function buildingUi.pinOwn(c, key, w)
     local i = buildingUi.pinNo(w)
@@ -5040,11 +6163,13 @@ function buildingUi.seedOwn(key, mm, slot)
     local e    = (n > 50) and (mm.more or {})[math.floor((n - 1) / 50)] or mm
     local trim = buildingUi.trimKeys[key]
     local t    = {}
-    for _, k in ipairs(buildingUi.ownFields[trim and "trim" or key] or {}) do t[k] = window.modValue(e, k) end
+    for _, k in ipairs(buildingUi.ownFields[trim and "trim" or (modules.custom(key) and "custom") or key] or {}) do t[k] = window.modValue(e, k) end
     if trim then
         t.dae = select(3, trims.of(key, e.dae or mm.dae))
         t.bay = (e.bay == "arc") and "arc" or "rect"
     end
+    local it = modules.custom(key)
+    if it and e.gap == nil then t.gap = it.gap end
     if trim or key == "balcony" then
         t.sides = mm.sides == true
         for _, way in ipairs({"top", "side", "bottom"}) do t[way] = mm[way] end
@@ -5078,16 +6203,14 @@ function buildingUi.ownProp(ids, list, key, field, label)
     end
     local own = buildingUi.ownHas(key, field)
     ui.prop(label, own and ui.blue or nil)
-    if not own then return end
-    if ui.smallIcon("bldownfield_" .. field .. "_" .. key, iconOf.restore, lookup("like the floor"), nil, 18, nil, lookup("this one takes the floor's value again")) then
+    if ui.backIcon("bldownfield_" .. field .. "_" .. key, own, lookup("this one takes the floor's value again")) then
         buildingUi.trimWrite(ids, list, key, nil, function(t) t[field] = nil end)
         statusText = tr("%s: %s", lookup(label), lookup("like the floor"))
     end
-    imgui.SameLine()
 end
 
 function buildingUi.trimChosen(key)
-    if not buildingUi.trimKeys[key] and not buildingUi.ownKinds[key] then return nil end
+    if not buildingUi.trimKeys[key] and not buildingUi.ownKinds[key] and not modules.custom(key) then return nil end
     local out = {}
     for _, w in ipairs(buildingUi.winList()) do
         if w.kind == key then out[#out + 1] = w end
@@ -5144,6 +6267,7 @@ function buildingUi.trimWrite(ids, list, key, more, fn)
                     end
                 end
                 if m.own and next(m.own) == nil then m.own = nil end
+                windowUi.sortRows(c)
                 writeField(fid, fieldOf.windows, window.encode(c))
             end
         end
@@ -5171,7 +6295,7 @@ function buildingUi.modNumber(ids, list, key, field, label, def)
     local m   = own and buildingUi.trimView(list, key) or wc.mods[key]
     buildingUi.ownProp(ids, list, key, field, label)
     local v = ui.number("bldmod" .. field .. "_" .. key, "bldmod" .. field .. "dec_" .. key, "bldmod" .. field .. "inc_" .. key,
-                        m[field] or def or lim[3], lim[1], lim[2], def or lim[3])
+                        m[field] or def or lim[3], lim[1], lim[2], def or lim[3], (field == "pitch") and 1 or nil)
     if v then
         if own then
             buildingUi.trimWrite(ids, list, key, nil, function(t) t[field] = v end)
@@ -5194,10 +6318,10 @@ function buildingUi.trimNumber(ids, list, key, field, label, base, scale, more)
     local tag = key .. (more and ("_" .. more) or "")
     if more then ui.prop(lookup(label)) else buildingUi.ownProp(ids, list, key, field, label) end
     local v = ui.number("bldmod" .. field .. "_" .. tag, "bldmod" .. field .. "dec_" .. tag, "bldmod" .. field .. "inc_" .. tag, cur,
-                        base and 0.01 or lim[1], lim[2], base or lim[3])
+                        base and 0.01 or lim[1], lim[2], base or lim[3], (field == "count") and 1 or nil)
     if not v then return end
     local keep = (base and (math.abs(v - base) > 1e-3 or (scale or 1.0) ~= 1.0)) or (not base and math.abs(v - lim[3]) > 1e-9)
-    buildingUi.trimWrite(ids, list, key, more, function(t, alone) t[field] = (keep or alone) and (math.floor(v * 1000 + 0.5) / 1000) or nil end)
+    buildingUi.trimWrite(ids, list, key, more, function(t, alone) t[field] = (keep or alone) and common.roundTo(v, 1000) or nil end)
     statusText = tr("%s set to %s", lookup(label), string.format("%g", v))
 end
 
@@ -5221,7 +6345,7 @@ function buildingUi.trimShape(ids, list, key, more)
     local tag    = key .. (more and ("_" .. more) or "")
     local states = {{key = "rect", label = "straight or slanted sides", icon = iconOf.front.rect}, {key = "arc", label = "arc", icon = iconOf.front.arc}}
     if more then ui.prop(lookup("shape of the front")) else buildingUi.ownProp(ids, list, key, "bay", "shape of the front") end
-    local hit = ui.cycle("bldbay_" .. tag, "shape of the front", states, (e.bay == "arc") and "arc" or "rect")
+    local hit = ui.cycle("bldbay_" .. tag, "shape of the front", states, (e.bay == "arc") and "arc" or "rect", nil, more and "rect" or nil)
     if hit then
         buildingUi.trimWrite(ids, list, key, more, function(t, alone) t.bay = (hit == "arc") and "arc" or (alone and "rect" or nil) end)
         statusText = tr("%s: %s", lookup("shape of the front"), lookup((hit == "arc") and "arc" or "straight or slanted sides"))
@@ -5314,7 +6438,7 @@ function buildingUi.sizeNumbers(ids, list, key)
     end
     local out, wide = window.modLimits.out, window.modLimits.wide
     field("out", "depth from the wall", d0, d0 + window.modValue(m, "out"), math.max(0.05, d0 + out[1]), d0 + out[2], function(c, v, alone)
-        c.out = (alone or math.abs(v - d0) > 1e-3) and (math.floor((v - d0) * 1000 + 0.5) / 1000) or nil
+        c.out = (alone or math.abs(v - d0) > 1e-3) and common.roundTo(v - d0, 1000) or nil
     end)
     field("wide", "width", w0, (window.modValue(m, "wide") > 0) and m.wide or w0, 0.3, wide[2], function(c, v, alone)
         c.wide = (alone or math.abs(v - w0) > 1e-3) and v or nil
@@ -5324,7 +6448,7 @@ end
 function buildingUi.modCount(ids, list, key, field, label, from)
     local wc = buildingUi.firstCfg(list)
     buildingUi.ownProp(ids, list, key, field, label)
-    local opts, cur = {}, math.floor(window.modValue(wc.mods[key], field) + 0.5)
+    local opts, cur = {}, round(window.modValue(wc.mods[key], field))
     for n = from, 4 do opts[#opts + 1] = {key = tostring(n), label = tostring(n)} end
     local hit = ui.segment("bldmod" .. field .. "_" .. key, opts, tostring(cur))
     if hit then
@@ -5358,7 +6482,8 @@ function buildingUi.drawSwitch(ids, key, state)
     end
     local title = key == "windows" and "windows" or key == "doors" and "doors" or "state"
     ui.prop(lookup(title))
-    local hit = ui.cycle("bldstate_" .. key, title, states, state)
+    local def = ((key == "windows" or key == "doors") or (key == "roof" and building.defaults.roofOn)) and "on" or "off"
+    local hit = ui.cycle("bldstate_" .. key, title, states, state, nil, def)
     if state == "mixed" then
         ui.prop("")
         text("only on part of what is marked. a choice sets it for all of it", ui.orange)
@@ -5371,17 +6496,144 @@ function buildingUi.drawSwitch(ids, key, state)
 end
 
 function buildingUi.labelOf(key)
-    for _, m in ipairs(buildingUi.modList) do
+    for _, m in ipairs(buildingUi.allMods()) do
         if m.key == key then return m.label end
     end
     return key
+end
+
+buildingUi.presetSkip = {on = true, faces = true, own = true, pins = true, moves = true, drop = true}
+buildingUi.presetOpen = {}
+
+function buildingUi.presetWins(key)
+    local out = {}
+    if not buildingUi.winsInTab() then return out end
+    for _, w in ipairs(buildingUi.winList()) do
+        if w.kind == key then out[#out + 1] = w end
+    end
+    return out
+end
+
+function buildingUi.presetRowKeys(key)
+    local keys = {}
+    for _, f in ipairs(buildingUi.rowKeys) do keys[#keys + 1] = f end
+    if key == "doors" then
+        for _, f in ipairs({"back", "park", "dark"}) do keys[#keys + 1] = f end
+    end
+    return keys
+end
+
+function buildingUi.presetTake(list, key)
+    if key == "windows" or key == "doors" then
+        local wins = buildingUi.presetWins(key)
+        if #wins > 0 then
+            local now = buildingUi.winOwnNow(wins[1])
+            local c   = windowUi.peek(wins[1].fid)
+            local r0  = c and c.floors[wins[1].fi]
+            if not (now and r0) then return nil end
+            return {own = true, row = {width = now.w, height = now.h, style = now.style, dir = now.dir, rise = now.rise, depth = now.mv.depth or r0.depth,
+                                       sink = now.mv.sink or r0.sink, tex = now.mv.tex or r0.tex, dae = now.mv.dae or r0.dae, back = r0.at and (now.mv.back or r0.back) or nil}}
+        end
+        for _, c in ipairs(buildingUi.floorsIn(list)) do
+            local wc = windowUi.peek(c.fid)
+            for _, fl in ipairs(wc and wc.floors or {}) do
+                if (key == "doors") == (fl.at ~= nil) then
+                    local row = {}
+                    for _, f in ipairs(buildingUi.presetRowKeys(key)) do row[f] = deepcopy(fl[f]) end
+                    if key == "doors" then return {row = row} end
+                    return {row = row, sink = wc.sink, depth = wc.depth, margin = wc.margin}
+                end
+            end
+        end
+        return nil
+    end
+    local m = buildingUi.trimChosen(key) and buildingUi.trimView(list, key) or buildingUi.firstCfg(list).mods[key]
+    if not m then return nil end
+    local out = {}
+    for k, v in pairs(m) do
+        if not buildingUi.presetSkip[k] then out[k] = deepcopy(v) end
+    end
+    return {mod = out}
+end
+
+function buildingUi.presetApply(ids, list, key, p)
+    if key == "windows" or key == "doors" then
+        local r    = p.row or {}
+        local wins = buildingUi.presetWins(key)
+        if #wins > 0 then
+            buildingUi.winOwnWrite(wins, "", function(mv)
+                mv.w, mv.h, mv.style, mv.dir, mv.rise = r.width, r.height, r.style, r.dir, r.rise
+                mv.depth, mv.sink, mv.tex, mv.dae     = r.depth, r.sink, r.tex, r.dae
+                if key == "doors" then mv.back = r.back end
+            end)
+            return
+        end
+        local faces = {}
+        for _, c in ipairs(list) do faces[c.face] = true end
+        local keys = buildingUi.presetRowKeys(key)
+        local function set(fl)
+            for _, f in ipairs(keys) do
+                if r[f] ~= nil or not p.own then fl[f] = deepcopy(r[f]) end
+            end
+        end
+        if key == "doors" then
+            return buildingUi.writeCells(ids, list, function(c, face)
+                for _, fl in ipairs(c.floors) do
+                    if fl.at and (fl.face or "right") == face then set(fl) end
+                end
+            end, key, true)
+        end
+        buildingUi.writeCells(ids, buildingUi.floorsIn(list), function(c)
+            for _, fl in ipairs(c.floors) do
+                if not fl.at then set(fl) end
+            end
+            c.sink, c.depth, c.margin = p.sink or c.sink, p.depth or c.depth, p.margin or c.margin
+        end, key, true)
+        return
+    end
+    local mod = p.mod or {}
+    if buildingUi.trimChosen(key) then
+        local fields = {"dae", "sides", "top", "side", "bottom", "bay"}
+        for _, f in ipairs(buildingUi.ownFields[buildingUi.trimKeys[key] and "trim" or (modules.custom(key) and "custom") or key] or {}) do fields[#fields + 1] = f end
+        return buildingUi.trimWrite(ids, list, key, nil, function(t)
+            for _, f in ipairs(fields) do
+                if mod[f] ~= nil then t[f] = deepcopy(mod[f]) end
+            end
+        end)
+    end
+    buildingUi.writeCells(ids, buildingUi.floorsIn(list), function(c)
+        local m = c.mods[key]
+        if not m then return end
+        for k in pairs(m) do
+            if not buildingUi.presetSkip[k] then m[k] = nil end
+        end
+        for k, v in pairs(mod) do m[k] = deepcopy(v) end
+        m.on = true
+    end, key, true)
+end
+
+function buildingUi.drawPresets(ids, list, key)
+    local open = buildingUi.presetOpen[key] == true
+    if ui.row({ui.iconItem("bldpreset_" .. key, iconOf.save, lookup("saved settings"), open and ui.white or nil, ui.icon, open and ui.pick or nil)}) then
+        buildingUi.presetOpen[key] = not open or nil
+        open                       = not open
+    end
+    if not open then return end
+    local values = buildingUi.presetTake(list, key)
+    presetUi.draw("model_" .. key, values, lookup(buildingUi.labelOf(key)) .. " " .. (#presetUi.list("model_" .. key) + 1), function(v)
+        buildingUi.presetApply(ids, list, key, v)
+        dirty()
+    end, "saved settings of this model, kept in this map's config. a click puts them on what is marked, or on the ones chosen in the world")
 end
 
 function buildingUi.drawModels(ids)
     buildingUi.modelsOpen = section("models", false)
     if not buildingUi.modelsOpen then return end
     local items, states = {}, {}
-    for _, m in ipairs(buildingUi.modList) do
+    local known         = false
+    for _, m in ipairs(buildingUi.allMods()) do known = known or m.key == buildingUi.mod end
+    if not known then buildingUi.mod = "windows" end
+    for _, m in ipairs(buildingUi.allMods()) do
         local st   = buildingUi.stateOf(ids, m.key)
         states[m.key] = st
         items[#items + 1] = ui.iconItem("bldtab_" .. m.key, (st == "hole") and iconOf.winHole or iconOf.mods[m.key], lookup(m.label), buildingUi.stateTint[st],
@@ -5395,17 +6647,26 @@ function buildingUi.drawModels(ids)
     local st   = states[key] or buildingUi.stateOf(ids, key)
     local list = buildingUi.cells(ids)
     ui.heading(lookup(buildingUi.labelOf(key)))
+    buildingUi.drawPresets(ids, list, key)
     if buildingUi.winsInTab() and not buildingUi.winsTop then buildingUi.drawWins(ids) end
     if not ui.beginProps("bldmod_" .. key) then return end
     buildingUi.drawSwitch(ids, key, st)
     local alone = st ~= "off" and buildingUi.trimAlone(ids, list, key)
-    if st ~= "off" and st ~= "hole" and not buildingUi.ownModel[key] and ((alone and buildingUi.trimKeys[key]) or not buildingUi.chosenKind(key)) then buildingUi.modelPicker(ids, key, list) end
-    if key == "windows" or key == "doors" then buildingUi.drawMoves(ids, list, key) end
-    if key == "doors" then buildingUi.drawBack(ids, list) end
+    local picks = key ~= "doors" and not modules.custom(key) and (not buildingUi.ownModel[key] or (modules.packKinds[key] and #modules.list(key) > 0))
+    if st ~= "off" and st ~= "hole" and picks and ((alone and buildingUi.trimKeys[key]) or not buildingUi.chosenKind(key)) then buildingUi.modelPicker(ids, key, list) end
+    local chosen = (key == "windows" or key == "doors") and buildingUi.winsInTab()
+    if chosen then
+        ui.prop("")
+        text(tr("only the %d chosen in the world change", #buildingUi.winList()), ui.blue)
+    elseif key == "windows" or key == "doors" then
+        buildingUi.drawMoves(ids, list, key)
+    end
     if key == "windows" then
-        if st == "on" or st == "mixed" then buildingUi.globalNumber(ids, list, "sink", "how deep the window sits in the wall") end
-        if st == "hole" or st == "mixed" then buildingUi.globalNumber(ids, list, "depth", "depth of the opening") end
-        buildingUi.globalNumber(ids, list, "margin", "margin at the ends of each face")
+        if not chosen then
+            if st == "on" or st == "mixed" then buildingUi.globalNumber(ids, list, "sink", "how deep the window sits in the wall") end
+            if st == "hole" or st == "mixed" then buildingUi.globalNumber(ids, list, "depth", "depth of the opening") end
+            buildingUi.globalNumber(ids, list, "margin", "margin at the ends of each face")
+        end
     elseif key == "balcony" then
         if not alone then buildingUi.modCount(ids, list, key, "every", "a balcony under every n-th window or door", 1) end
         buildingUi.modNumber(ids, list, key, "lift", "height up or down")
@@ -5416,6 +6677,8 @@ function buildingUi.drawModels(ids)
         buildingUi.modNumber(ids, list, key, "lift", "height up or down")
         buildingUi.sizeNumbers(ids, list, key)
         buildingUi.drawPins(ids, list, key)
+    elseif modules.custom(key) and st ~= "off" then
+        buildingUi.drawCustom(ids, list, key)
     elseif key == "flowers" and st ~= "off" then
         if not alone then buildingUi.modCount(ids, list, key, "every", "one under every n-th window", 1) end
         buildingUi.modNumber(ids, list, key, "lift", "height up or down")
@@ -5423,7 +6686,11 @@ function buildingUi.drawModels(ids)
     elseif key == "pots" and st ~= "off" then
         if not alone then buildingUi.modNumber(ids, list, key, "step", "space between them") end
         buildingUi.drawPins(ids, list, key)
-    elseif (key == "roofac" or key == "roofdish" or key == "pipe") and st ~= "off" then
+    elseif (key == "roofac" or key == "roofdish") and st ~= "off" then
+        if not alone then buildingUi.modCount(ids, list, key, "count", "how many", 1) end
+        buildingUi.modNumber(ids, list, key, "lift", "height up or down")
+        buildingUi.drawPins(ids, list, key)
+    elseif key == "pipe" and st ~= "off" then
         buildingUi.drawPins(ids, list, key)
     elseif key == "corbel" then
         if not alone then buildingUi.modNumber(ids, list, key, "step", "space between them") end
@@ -5483,7 +6750,7 @@ function buildingUi.drawModels(ids)
         buildingUi.drawSlab(ids, list, key)
         if key ~= "corner" and not buildingUi.trimChosen(key) then buildingUi.drawMore(ids, list, key) end
     end
-    if key == "roofborder" and st ~= "off" then
+    if key == "roofborder" and st ~= "off" and not buildingUi.trimChosen(key) then
         local wc          = buildingUi.firstCfg(list)
         local changed, on = ui.check("bldskin_roofborder", "roof texture on the border", wc.mods.roofborder.skin == true)
         tip("the border takes the pitched roof's texture. off: the border keeps its own texture")
@@ -5492,9 +6759,9 @@ function buildingUi.drawModels(ids)
             statusText = tr("%s: %s", lookup("roof texture on the border"), lookup(on and "on" or "off"))
         end
     end
-    if key == "windows" then buildingUi.drawRows(ids) end
-    if key == "doors" then buildingUi.drawFaceDoors(ids) end
-    text(buildingUi.notes[key], ui.grey)
+    if key == "windows" and not chosen then buildingUi.drawRows(ids) end
+    if key == "doors" and not chosen then buildingUi.drawFaceDoors(ids) end
+    text(buildingUi.noteOf(key), ui.grey)
 end
 
 function buildingUi.drawSlab(ids, list, key)
@@ -5634,7 +6901,7 @@ function buildingUi.drawRoofPart(ids, list)
     ui.endProps()
 end
 
-buildingUi.rowKeys = {"style", "dir", "rise", "width", "height", "sill", "gap", "depth", "wall", "dae", "lead", "tail", "count", "align"}
+buildingUi.rowKeys = {"style", "dir", "rise", "width", "height", "sill", "gap", "depth", "sink", "tex", "wall", "dae", "lead", "tail", "count", "align", "wallGap"}
 
 function buildingUi.drawRowsAll(ids, list, key)
     local faces = {}
@@ -5653,6 +6920,7 @@ function buildingUi.drawRowsAll(ids, list, key)
                 n = n + 1
                 if not fid0 then fid0, cfg, k0 = c.fid, wc, k end
                 for _, f in ipairs(buildingUi.rowKeys) do differ = differ or fl[f] ~= cfg.floors[k0][f] end
+                for _, f in ipairs(key == "doors" and buildingUi.parkKeys or {}) do differ = differ or fl[f] ~= cfg.floors[k0][f] end
             end
         end
     end
@@ -5676,6 +6944,21 @@ function buildingUi.drawRowsAll(ids, list, key)
     local fl     = cfg.floors[k0]
     local before = {}
     for _, f in ipairs(buildingUi.rowKeys) do before[f] = fl[f] end
+    if key == "doors" then
+        local keys, was = {}, {}
+        for _, list2 in ipairs({buildingUi.linkKeys, buildingUi.parkKeys}) do
+            for _, f in ipairs(list2) do keys[#keys + 1], was[f] = f, fl[f] end
+        end
+        buildingUi.doorIds = ids
+        if buildingUi.drawPark(fid0, cfg, k0, all) then
+            local diff = {}
+            for _, f in ipairs(keys) do
+                if fl[f] ~= was[f] then diff[#diff + 1] = f end
+            end
+            all(function(r) for _, f in ipairs(diff) do r[f] = fl[f] end end)
+            return
+        end
+    end
     if not windowUi.drawOpening(fid0, cfg, k0, (key == "doors") and "alldoor" or "allwin", all) then return end
     local diff = {}
     for _, f in ipairs(buildingUi.rowKeys) do
@@ -5705,63 +6988,342 @@ function buildingUi.winsInTab()
 end
 
 function buildingUi.drawFaceDoors(ids)
-    local sel = buildingUi.selected(ids)
-    if #sel ~= 1 then
-        buildingUi.drawRowsAll(ids, buildingUi.cells(ids), "doors")
-        text("the doors one by one (add, place, size, model): mark one face", ui.grey)
-        return
+    local sel   = buildingUi.selected(ids)
+    local cells = sel
+    local title = (#sel == 1) and "doors on this face" or "doors here"
+    if #sel == 0 then
+        local home   = building.homeOf(ids[1]) or ids[1]
+        cells, title = {}, "doors on the ground floor"
+        for k, fid in ipairs(ids) do
+            if fid == home then
+                for _, face in ipairs(window.faceKeys) do cells[#cells + 1] = {fid = fid, face = face, k = k} end
+            end
+        end
+    elseif #buildingUi.floorsIn(sel) == 1 and buildingUi.rowFull(sel[1].fid) then
+        title = "doors on this floor"
     end
-    buildingUi.drawDoors(ids, sel[1])
+    buildingUi.drawDoors(ids, cells, title)
 end
 
-function buildingUi.drawDoors(ids, cell)
-    ui.heading(lookup("doors on this face"))
-    local id    = cell.fid
-    local wc    = windowUi.read(id)
-    local doors = {}
-    for k, fl in ipairs(wc and wc.floors or {}) do
-        if fl.at and (fl.face or "right") == cell.face then doors[#doors + 1] = k end
+function buildingUi.selOf(face, fl, k)
+    return {face = face, at = fl.at, park = fl.park ~= nil, k = k}
+end
+
+function buildingUi.doorsIn(cells)
+    local out, cfgs, floors, faces = {}, {}, {}, {}
+    for _, c in ipairs(cells) do
+        cfgs[c.fid] = cfgs[c.fid] or windowUi.read(c.fid)
+        floors[c.fid], faces[c.face] = true, true
+        local mine = {}
+        for k, fl in ipairs(cfgs[c.fid] and cfgs[c.fid].floors or {}) do
+            if fl.at and (fl.face or "right") == c.face then mine[#mine + 1] = {fid = c.fid, k = k, face = c.face, n = c.k, fl = fl} end
+        end
+        table.sort(mine, function(a, b) return a.fl.at < b.fl.at end)
+        for _, d in ipairs(mine) do out[#out + 1] = d end
     end
-    local items = {}
-    for n, k in ipairs(doors) do
-        local on        = k == buildingUi.doorSel[id] or (n == 1 and not buildingUi.doorSel[id])
-        items[#items + 1] = ui.btnItem(tr("door %d", n), "blddoor_" .. k, on and ui.on or ui.off, on and ui.white or nil)
+    local nf, nc = 0, 0
+    for _ in pairs(floors) do nf = nf + 1 end
+    for _ in pairs(faces) do nc = nc + 1 end
+    return out, cfgs, nf > 1, nc > 1
+end
+
+function buildingUi.drawDoors(ids, cells, title)
+    buildingUi.doorIds = ids
+    ui.heading(lookup(title))
+    local doors, cfgs, floors, faces = buildingUi.doorsIn(cells)
+    local pick                       = buildingUi.doorPick
+    local sel                        = nil
+    if pick then
+        local best = 0.0015
+        for i, d in ipairs(doors) do
+            if d.fid == pick.fid and d.face == pick.face then
+                local dd = math.abs(d.fl.at - pick.at) + (((d.fl.park ~= nil) ~= pick.park) and 2e-4 or 0.0) + ((d.k ~= pick.k) and 1e-4 or 0.0)
+                if dd < best then best, sel = dd, i end
+            end
+        end
+        if pick.all and #doors > 1 then sel = 0 end
     end
-    items[#items + 1] = ui.act("blddooradd", iconOf.door, "a door on this face", ui.add)
+    sel                       = sel or ((#doors > 0) and 1 or nil)
+    local items, names, count = {}, {}, {}
+    if #doors > 1 then items[1] = ui.btnItem(tr("all %d", #doors), "blddoorall", (sel == 0) and ui.on or ui.off, (sel == 0) and ui.white or nil) end
+    for i, d in ipairs(doors) do
+        local kind  = d.fl.park and "parking %d" or "door %d"
+        local key   = d.fid .. d.face .. (d.fl.park and "p" or "d")
+        count[key]  = (count[key] or 0) + 1
+        local label = tr(kind, count[key])
+        if faces then label = tr("%s - %s", label, lookup(windowUi.faceShort[d.face])) end
+        if floors then label = tr("%s, floor %d", label, d.n) end
+        local id          = floors and ("blddoor_" .. d.n .. "_" .. d.k) or ("blddoor_" .. d.k)
+        items[#items + 1] = ui.btnItem(label, id, (i == sel) and ui.on or ui.off, (i == sel) and ui.white or nil)
+        names[i], d.id    = label, id
+    end
+    local one = #cells == 1 and cells[1] or nil
+    if one then
+        items[#items + 1] = ui.act("blddooradd", iconOf.door, "a door on this face", ui.add)
+        items[#items + 1] = ui.act("bldparkadd", iconOf.parking, "a parking on this face", ui.add)
+    end
     local hit = ui.row(items)
-    if hit == "blddooradd" then
-        buildingUi.writeCells(ids, {cell}, function(c, face)
+    if hit == "blddooradd" or hit == "bldparkadd" then
+        local park  = hit == "bldparkadd"
+        local lines = building.faceLines(one.fid)
+        local L     = 0.0
+        local at    = nil
+        local n     = #(cfgs[one.fid] and cfgs[one.fid].floors or {}) + 1
+        for i = 2, #(lines and lines[one.face] or {}) do L = L + (lines[one.face][i] - lines[one.face][i - 1]):length() end
+        buildingUi.writeCells(ids, {one}, function(c, face)
             local added = building.defaultWindows(true).floors[1]
             for _, fl in ipairs(c.floors) do
-                if fl.at and fl.dae then added.dae, added.width, added.height = fl.dae, fl.width, fl.height end
+                if fl.at and fl.dae and not fl.park then added.dae, added.width, added.height = fl.dae, fl.width, fl.height end
             end
-            added.face, added.at = face, windowUi.freeAt(c, face)
+            if park then buildingUi.makePark(added) end
+            added.face, added.at = face, windowUi.freeAt(c, face, (L > 0.0) and L or nil, added.width)
             if not c.faces[face] then c.faces[face], c.off[face] = true, true end
             c.floors[#c.floors + 1] = added
+            at                      = added.at
         end)
-        local fresh = windowUi.read(id)
-        buildingUi.doorSel[id] = fresh and #fresh.floors or nil
-        statusText             = "door added"
+        buildingUi.doorPick = at and {fid = one.fid, face = one.face, at = at, park = park, k = n} or nil
+        statusText          = park and "parking added" or "door added"
+        return
+    elseif hit == "blddoorall" then
+        buildingUi.doorPick = {all = true}
         return
     elseif hit then
-        buildingUi.doorSel[id] = tonumber(hit:sub(#"blddoor_" + 1))
-    end
-    if #doors == 0 then
-        text("no door on this face yet", ui.grey)
+        for _, d in ipairs(doors) do
+            if d.id == hit then
+                local p             = buildingUi.selOf(d.face, d.fl, d.k)
+                p.fid               = d.fid
+                buildingUi.doorPick = p
+            end
+        end
         return
     end
-    local sel = doors[1]
-    for _, k in ipairs(doors) do
-        if k == buildingUi.doorSel[id] then sel = k end
+    if #doors == 0 then
+        text(one and "no door on this face yet" or "no door here yet. to add one, mark a face", ui.grey)
+        return
     end
-    local fl = wc.floors[sel]
-    if windowUi.drawOpening(id, wc, sel, "windoor") then buildingUi.doorSel[id] = windowUi.indexOf(wc, fl) end
-    if ui.row({ui.act("windoordel", iconOf.remove, "remove the door")}) then
-        table.remove(wc.floors, sel)
+    for _, fid in ipairs(tableKeysSorted(cfgs)) do
+        local byK = {}
+        for i, d in ipairs(doors) do
+            if d.fid == fid then byK[d.k] = names[i] end
+        end
+        if next(byK) then windowUi.drawMisses(fid, cfgs[fid], function(n) return byK[n] end, byK) end
+    end
+    if sel == 0 then return buildingUi.drawRowsAll(ids, cells, "doors") end
+    local d = doors[sel]
+    buildingUi.drawDoorPanel(ids, d.fid, d.k, names[sel], true)
+    if not one then text("to add a door or a parking, mark a face", ui.grey) end
+end
+
+function buildingUi.foldOwn(fl)
+    local mv = fl.moves and fl.moves[next(fl.moves)]
+    if not mv then return end
+    for k, f in pairs(buildingUi.ownToRow) do
+        if mv[k] ~= nil then
+            fl[f], mv[k] = mv[k], nil
+        end
+    end
+    if not next(mv) then fl.moves[next(fl.moves)] = nil end
+    if not next(fl.moves) then fl.moves = nil end
+end
+
+buildingUi.ownToRow = {w = "width", h = "height", style = "style", dir = "dir", rise = "rise", depth = "depth", tex = "tex", sink = "sink", back = "back", dae = "dae"}
+
+function buildingUi.drawDoorPanel(ids, id, k, name, quiet)
+    local wc = windowUi.read(id)
+    local fl = wc and wc.floors[k]
+    if not fl then return end
+    if not quiet then windowUi.drawMisses(id, wc, function() return name end, {[k] = true}) end
+    buildingUi.foldOwn(fl)
+    local face   = fl.face or "right"
+    local before = {}
+    for _, f in ipairs(buildingUi.linkKeys) do before[f] = fl[f] end
+    local kind, linked  = fl.park ~= nil, fl.link
+    local p             = buildingUi.selOf(face, fl, k)
+    p.fid               = id
+    buildingUi.doorPick = p
+    local parked        = buildingUi.drawPark(id, wc, k)
+    local opened        = windowUi.drawOpening(id, wc, k, "windoor")
+    if parked or opened then
+        p                   = buildingUi.selOf(face, fl, k)
+        p.fid               = id
+        buildingUi.doorPick = p
+        if (fl.park ~= nil) == kind and linked then buildingUi.spread(ids, id, fl, before) end
+    end
+    if ui.row({ui.act("windoordel", iconOf.remove, fl.park and "remove the parking" or "remove the door")}) then
+        table.remove(wc.floors, k)
         windowUi.write(id, wc)
-        buildingUi.doorSel[id] = nil
-        statusText             = "door removed"
+        buildingUi.doorPick = nil
+        buildingUi.dropWins()
+        statusText          = fl.park and "parking removed" or "door removed"
     end
+end
+
+buildingUi.parkKinds = {{key = "door", label = "door", icon = iconOf.door}, {key = "park", label = "parking", icon = iconOf.parking}}
+buildingUi.parkWays  = {{key = "hall", label = "a parking room behind it", icon = iconOf.backHall},
+                        {key = "through", label = "a passage to the other side", icon = iconOf.parkThrough}}
+buildingUi.parkLights = {{key = "lit", label = "lit inside", icon = iconOf.parkLit}, {key = "dark", label = "dark inside", icon = iconOf.parkDark}}
+buildingUi.linkStates = {{key = "own", label = "its own", icon = iconOf.unlink}, {key = "link", label = "linked to the others", icon = iconOf.link}}
+buildingUi.linkKeys   = {"style", "dir", "rise", "width", "height", "sill", "depth", "sink", "tex", "wall", "dae", "back", "park", "dark", "lead", "tail", "inWall", "inTop",
+                         "inFloor", "wallGap"}
+buildingUi.parkInner  = {{key = "inWall", label = "walls inside", kind = "wall"}, {key = "inTop", label = "ceiling inside", kind = "wall"},
+                         {key = "inFloor", label = "floor inside", kind = "walk"}}
+buildingUi.parkKeys   = {"park", "dark", "link", "moves", "inWall", "inTop", "inFloor"}
+buildingUi.parkIds    = {"vanilla_windows/l1.0.0_225x200.dae", "vanilla_windows/o5.0.0_180x180.dae"}
+buildingUi.parkSize   = {2.6, 2.3}
+buildingUi.parkUp     = 0.75
+
+function buildingUi.parkModel(w, h)
+    for _, p in ipairs(buildingUi.parkIds) do
+        local path = modules.packRoot .. p
+        if modules.atlasOf(path) then return modules.variant(path, {w = w, h = h, up = buildingUi.parkUp}) end
+    end
+    return nil
+end
+
+function buildingUi.makePark(fl)
+    local w, h          = buildingUi.parkSize[1], buildingUi.parkSize[2]
+    fl.park, fl.back    = "hall", nil
+    fl.depth            = window.parkDepth
+    fl.style, fl.rise   = "rect", nil
+    fl.width, fl.height = w, h
+    fl.dae              = buildingUi.parkModel(w, h)
+    fl.moves            = nil
+end
+
+windowUi.makePark = buildingUi.makePark
+
+function buildingUi.makeDoor(fl)
+    local d                     = building.defaultWindows(true).floors[1]
+    fl.park, fl.depth, fl.moves = nil, nil, nil
+    fl.inWall, fl.inTop         = nil, nil
+    fl.inFloor                  = nil
+    fl.dae, fl.width, fl.height = d.dae, d.width, d.height
+    fl.style, fl.rise, fl.sill  = d.style, nil, d.sill
+end
+
+function buildingUi.drawPark(id, wc, k, dry)
+    local fl = wc.floors[k]
+    if not ui.beginProps("bldpark") then return false end
+    local done = false
+    local function save(msg)
+        if not dry then windowUi.write(id, wc) end
+        statusText = msg
+        done       = true
+    end
+    ui.prop(lookup("door or parking"))
+    local kind = ui.cycle("bldparkkind", "door or parking", buildingUi.parkKinds, fl.park and "park" or "door")
+    tip("a parking: a wide opening with a rolling shutter, a room behind it or a passage through the building")
+    if kind then
+        if kind == "park" then buildingUi.makePark(fl) else buildingUi.makeDoor(fl) end
+        local src = fl.link and buildingUi.linkSource(id, fl)
+        for _, f in ipairs(src and buildingUi.linkKeys or {}) do fl[f] = src[f] end
+        save(lookup(kind == "park" and "parking" or "door"))
+    end
+    ui.prop(lookup("settings"))
+    local lk = ui.cycle("blddoorlink", "settings", buildingUi.linkStates, fl.link and "link" or "own", nil, "own")
+    tip("its own settings, or linked: a change here goes to every linked door of the building (parkings with parkings)")
+    if lk then
+        fl.link = (lk == "link") or nil
+        if fl.link then
+            local src = buildingUi.linkSource(id, fl)
+            for _, f in ipairs(src and buildingUi.linkKeys or {}) do fl[f] = src[f] end
+        end
+        save(tr("%s: %s", lookup("settings"), lookup(fl.link and "linked to the others" or "its own")))
+    end
+    if fl.park then
+        ui.prop(lookup("parking"))
+        local way = ui.cycle("bldparkway", "parking", buildingUi.parkWays, fl.park, nil, "hall")
+        if way then
+            fl.park = way
+            save(tr("%s: %s", lookup("parking"), lookup(way == "hall" and "a parking room behind it" or "a passage to the other side")))
+        end
+    end
+    if fl.park == "hall" then
+        ui.prop(lookup("depth of the parking room"))
+        local v = ui.number("bldparkdepth", "bldparkdepth_dec", "bldparkdepth_inc", fl.depth or window.parkDepth, 1.0, 100.0, window.parkDepth)
+        tip("how deep the room goes into the building. rooms that reach each other open into one space")
+        if v then
+            fl.depth = v
+            save(tr("%s set to %s", lookup("depth of the parking room"), string.format("%g", v)))
+        end
+    end
+    if fl.park then
+        ui.prop(lookup("inside"))
+        local lt = ui.cycle("bldparklight", "inside", buildingUi.parkLights, fl.dark and "dark" or "lit", nil, "lit")
+        tip("lit: the walls inside take the building's texture. dark: a dark space")
+        if lt then
+            fl.dark = (lt == "dark") or nil
+            save(tr("%s: %s", lookup("inside"), lookup(fl.dark and "dark inside" or "lit inside")))
+        end
+        for _, part in ipairs(buildingUi.parkInner) do
+            local pid = "bldpark" .. part.key
+            ui.prop(lookup(part.label))
+            if ui.backIcon(pid .. "_back", fl[part.key] ~= nil) then
+                fl[part.key] = nil
+                save(tr("%s: %s", lookup(part.label), lookup("as the wall")))
+            end
+            local picked, value = windowUi.texField(pid, part.kind, fl[part.key], "as the wall", nil, nil, function(v)
+                if dry and windowUi.trying() then return dry(function(r) r[part.key] = (v ~= "") and v or nil end) end
+                if not windowUi.trying() then
+                    fl[part.key] = (v ~= "") and v or nil
+                    return
+                end
+                local c              = window.parse(window.encode(wc))
+                c.floors[k][part.key] = (v ~= "") and v or nil
+                windowUi.write(id, c)
+            end)
+            tip("its own texture inside the parking, over 'lit' or 'dark'. empty: as the building's wall")
+            if picked then
+                save(tr("%s: %s", lookup(part.label), windowUi.texLabel(value, part.kind, "as the wall")))
+            elseif value then
+                statusText = value
+            end
+        end
+    end
+    local at = fl.park and fl.dae and modules.rolls(fl.dae) and modules.atlasOf(fl.dae)
+    if at then
+        ui.prop(lookup("shutter open (0 = closed)"))
+        local v = ui.number("bldparkup", "bldparkup_dec", "bldparkup_inc", at.up or 0.0, 0.0, modules.upMax, buildingUi.parkUp, 0.05)
+        tip("how far the rolling shutter is up: 0 closed, 0.95 almost all the way")
+        if v then
+            windowUi.applyModule(fl, modules.variant(fl.dae, {up = (v > 0) and v or false}))
+            save(tr("%s set to %s", lookup("shutter open (0 = closed)"), string.format("%g", v)))
+        end
+    end
+    ui.endProps()
+    return done
+end
+
+function buildingUi.linkSource(id, fl)
+    for _, fid in ipairs(buildingUi.doorIds or {id}) do
+        for _, r in ipairs((windowUi.read(fid) or {floors = {}}).floors) do
+            local me = fid == id and r.at == fl.at and (r.face or "right") == (fl.face or "right")
+            if r.at and r.link and not me and (r.park ~= nil) == (fl.park ~= nil) then return r end
+        end
+    end
+    return nil
+end
+
+function buildingUi.spread(ids, id, fl, before)
+    if not fl.link then return end
+    local diff = {}
+    for _, f in ipairs(buildingUi.linkKeys) do
+        if fl[f] ~= before[f] then diff[#diff + 1] = f end
+    end
+    if #diff == 0 then return end
+    local cells = {}
+    for _, fid in ipairs(ids) do cells[#cells + 1] = {fid = fid, face = "right"} end
+    local n = 0
+    buildingUi.writeCells(ids, cells, function(c, _, cell)
+        for _, r in ipairs(c.floors) do
+            local me = cell.fid == id and r.at == fl.at and (r.face or "right") == (fl.face or "right")
+            if r.at and r.link and not me and (r.park ~= nil) == (fl.park ~= nil) then
+                for _, f in ipairs(diff) do r[f] = fl[f] end
+                n = n + 1
+            end
+        end
+    end)
+    if n > 0 then statusText = tr("%s - and %d linked", statusText, n) end
 end
 
 function buildingUi.faceOf(list)
@@ -5801,6 +7363,7 @@ function buildingUi.stopPush()
     if p.drag then buildingUi.pushEnd() end
     buildingUi.push = nil
     editor.setAxisGizmoTranslateLock(true, true, true)
+    if p.turn then editor.setAxisGizmoRotateLock(true, true, true) end
     editor.setAxisGizmoAlignment(p.align)
     editor.setAxisGizmoMode(p.mode)
 end
@@ -5816,6 +7379,8 @@ function buildingUi.pushBegin()
             if sm then w.at, w.frame, w.along, w.out = sm.at, sm.frame, sm.along, sm.out end
         end
         p.ds, p.dz, p.shift, p.drag = 0.0, 0.0, vec3(0, 0, 0), true
+        p.spun, p.dr                = p.turn and editor.getAxisGizmoMode() == editor.AxisGizmoMode_Rotate, 0.0
+        if p.spun then p.dir0 = quat(editor.getAxisGizmoTransform():toQuatF()) * vec3(1, 0, 0) end
         return
     end
     if p.kind == "move" then
@@ -5848,14 +7413,14 @@ function buildingUi.pushDrag()
         return
     end
     if p.kind == "move" then
-        local function snap(v) return buildingUi.pushStep and math.floor(v / step + 0.5) * step or v end
+        local function snap(v) return buildingUi.pushStep and roundNear(v, step) or v end
         local d = p.n * snap(delta:dot(p.n)) + p.r * snap(delta:dot(p.r))
         for _, w in ipairs(p.snaps) do building.placeWall(w.id, building.moved(w, d)) end
         p.d = d:length()
         return
     end
     local raw    = delta:dot(p.n)
-    local new, d = building.pushed(p.snap, p.face, buildingUi.pushStep and math.floor(raw / step + 0.5) * step or raw)
+    local new, d = building.pushed(p.snap, p.face, buildingUi.pushStep and roundNear(raw, step) or raw)
     p.d          = d
     building.placeWall(p.snap.id, new)
 end
@@ -5888,10 +7453,11 @@ end
 function buildingUi.pushFrame()
     local p = buildingUi.push
     if not p then return end
-    if not buildingUi.open or not editor.isWindowVisible(toolWindowName) or #getSelection() > 0 or not scenetree.findObjectById(p.fid) then
+    if not buildingUi.open or not editor.isWindowVisible(toolWindowName) or #preview.selectedIds() > 0 or not store.find(p.fid) then
         return buildingUi.stopPush()
     end
-    if editor.getAxisGizmoMode() ~= editor.AxisGizmoMode_Translate then editor.setAxisGizmoMode(editor.AxisGizmoMode_Translate) end
+    local mode = editor.getAxisGizmoMode()
+    if mode ~= editor.AxisGizmoMode_Translate and not (p.turn and mode == editor.AxisGizmoMode_Rotate) then editor.setAxisGizmoMode(editor.AxisGizmoMode_Translate) end
     if p.kind == "wins" and not p.drag then
         local list = buildingUi.winList()
         local b    = list[1] and buildingUi.winBox(list[1])
@@ -5899,7 +7465,7 @@ function buildingUi.pushFrame()
         p.along   = list[1].along
         local q   = quatFromDir(list[1].out, vec3(0, 0, 1))
         local mtx = QuatF(q.x, q.y, q.z, q.w):getMatrix()
-        mtx:setPosition((b[1] + b[2]) * 0.5)
+        mtx:setPosition(buildingUi.boxCenter(b))
         editor.setAxisGizmoTransform(mtx)
     elseif not p.drag then
         local snap = building.wallOf(p.fid)
@@ -5929,7 +7495,7 @@ function buildingUi.drawPush(list)
     if p and p.kind == "wall" and (p.face ~= face or p.fid ~= fid) then
         buildingUi.stopPush()
     end
-    p = buildingUi.push and buildingUi.push.kind == "wall" and buildingUi.push or nil
+    p          = buildingUi.push and buildingUi.push.kind == "wall" and buildingUi.push or nil
     local snap = fid and building.wallOf(fid)
     if not snap then return end
     local isEnd = face == "start" or face == "end"
@@ -6049,16 +7615,34 @@ function buildingUi.together(o, sm)
 end
 
 function buildingUi.groupBox(fid, sm)
-    local b      = buildingUi.boxOf(sm)
-    local lo, hi = vec3(b[1]), vec3(b[2])
+    local c = buildingUi.cacheOf(sm)
+    if c.group then return c.group end
+    local a = sm.spin or sm.along
+    local u = a and vec3(a.x, a.y, 0)
+    if not (u and u:length() > 1e-9) then u = vec3(1, 0, 0) end
+    u            = u:normalized()
+    local n      = vec3(-u.y, u.x, 0)
+    local lo, hi = vec3(math.huge, math.huge, math.huge), vec3(-math.huge, -math.huge, -math.huge)
     for _, o in ipairs(preview.meshesOf(fid) or {}) do
-        if o ~= sm and buildingUi.together(o, sm) then
-            local c          = buildingUi.boxOf(o)
-            lo.x, lo.y, lo.z = math.min(lo.x, c[1].x), math.min(lo.y, c[1].y), math.min(lo.z, c[1].z)
-            hi.x, hi.y, hi.z = math.max(hi.x, c[2].x), math.max(hi.y, c[2].y), math.max(hi.z, c[2].z)
+        if o == sm or buildingUi.together(o, sm) then
+            for _, v in ipairs(buildingUi.cacheOf(o).pts) do
+                local x, y = v:dot(u), v:dot(n)
+                lo         = vec3(math.min(lo.x, x), math.min(lo.y, y), math.min(lo.z, v.z))
+                hi         = vec3(math.max(hi.x, x), math.max(hi.y, y), math.max(hi.z, v.z))
+            end
         end
     end
-    return {lo, hi}
+    c.group = {lo, hi, u = u, n = n}
+    return c.group
+end
+
+function buildingUi.boxPoint(b, x, y, z)
+    if not b.u then return vec3(x, y, z) end
+    return b.u * x + b.n * y + vec3(0, 0, z)
+end
+
+function buildingUi.boxCenter(b)
+    return buildingUi.boxPoint(b, (b[1].x + b[2].x) / 2.0, (b[1].y + b[2].y) / 2.0, (b[1].z + b[2].z) / 2.0)
 end
 
 function buildingUi.rayBox(pos, dir, b)
@@ -6114,7 +7698,7 @@ end
 function buildingUi.drawBox(b, col, shift)
     local d = shift or vec3(0, 0, 0)
     local c = {}
-    for i = 0, 7 do c[i + 1] = vec3((i % 2 == 0) and b[1].x or b[2].x, (math.floor(i / 2) % 2 == 0) and b[1].y or b[2].y, (i < 4) and b[1].z or b[2].z) + d end
+    for i = 0, 7 do c[i + 1] = buildingUi.boxPoint(b, (i % 2 == 0) and b[1].x or b[2].x, (math.floor(i / 2) % 2 == 0) and b[1].y or b[2].y, (i < 4) and b[1].z or b[2].z) + d end
     for _, e in ipairs({{1, 2}, {2, 4}, {4, 3}, {3, 1}, {5, 6}, {6, 8}, {8, 7}, {7, 5}, {1, 5}, {2, 6}, {3, 7}, {4, 8}}) do debugDrawer:drawLine(c[e[1]], c[e[2]], col) end
 end
 
@@ -6154,7 +7738,7 @@ function buildingUi.pickApply(hit, add)
     elseif hit.face then
         keys[1] = buildingUi.key(hit.fid, hit.face)
     end
-    for _, m in ipairs(buildingUi.modList) do
+    for _, m in ipairs(buildingUi.allMods()) do
         if m.key == hit.kind then
             buildingUi.mod        = hit.kind
             buildingUi.modelsOpen = true
@@ -6189,12 +7773,16 @@ function buildingUi.pickMode(on)
     end
 end
 
-function buildingUi.pickUpdate()
+function buildingUi.drawWinBoxes()
     local p = buildingUi.push
     for _, w in pairs(buildingUi.wins) do
         local b = buildingUi.winBox(w)
         if b then buildingUi.drawBox(b, ColorF(0.2, 0.6, 1.0, 1.0), p and p.kind == "wins" and p.drag and p.shift or nil) end
     end
+end
+
+function buildingUi.pickUpdate()
+    buildingUi.drawWinBoxes()
     if not buildingUi.current or not editor.isViewportHovered() or editor.isAxisGizmoHovered() then return end
     local ray = getCameraMouseRay()
     local hit = ray and buildingUi.pickHit(ray)
@@ -6207,8 +7795,7 @@ function buildingUi.pickUpdate()
 end
 
 function buildingUi.adding()
-    local mods = editor.keyModifiers or {}
-    return mods.shift == true or mods.ctrl == true or imgui.GetIO().KeyCtrl == true
+    return editor.keyModifiers.shift == true or editor.keyModifiers.ctrl == true
 end
 
 function buildingUi.pickFrame()
@@ -6219,15 +7806,37 @@ function buildingUi.winKey(w)
     return w.fid .. "#" .. w.fi .. "#" .. w.slot
 end
 
+function buildingUi.adoptKey(fid, sm)
+    if not (sm.read and sm.read ~= sm.slot) then return end
+    local c = windowUi.read(fid)
+    if not c then return end
+    local tabs = {}
+    local row  = type(sm.fi) == "number" and c.floors[sm.fi]
+    if row then
+        tabs[1] = row.moves
+    elseif c.mods[sm.kind] then
+        local m = c.mods[sm.kind]
+        tabs    = {m.moves, m.own, m.drop}
+    end
+    local moved = false
+    for _, t in ipairs(tabs) do
+        if t and t[sm.read] ~= nil and t[sm.slot] == nil then
+            t[sm.slot], t[sm.read], moved = t[sm.read], nil, true
+        end
+    end
+    if moved then transaction("MageKeys", function() writeField(fid, fieldOf.windows, window.encode(c)) end) end
+end
+
 function buildingUi.chooseWin(hit, add)
-    local sm = hit.sm
-    if not (sm.slot and buildingUi.winKinds[hit.kind]) then
+    local sm  = hit.sm
+    local how = buildingUi.kindOf(hit.kind)
+    if not (sm.slot and how) then
         if not add then buildingUi.dropWins() end
         return
     end
+    buildingUi.adoptKey(hit.fid, sm)
     local w   = {fid = hit.fid, fi = sm.fi, slot = sm.slot, kind = hit.kind, along = sm.along, out = sm.out, at = sm.at, frame = sm.frame,
-                 prop = buildingUi.winKinds[hit.kind] == "prop", slide = buildingUi.winKinds[hit.kind] == "slide" or buildingUi.winKinds[hit.kind] == "roof",
-                 roof = buildingUi.winKinds[hit.kind] == "roof", flat = buildingUi.flatKinds[hit.kind]}
+                 prop = how == "prop", slide = how == "slide" or how == "roof", roof = how == "roof", flat = buildingUi.flatKinds[hit.kind]}
     local key = buildingUi.winKey(w)
     if add then
         buildingUi.wins[key] = (not buildingUi.wins[key]) and w or nil
@@ -6240,6 +7849,12 @@ end
 buildingUi.winKinds  = {windows = "row", doors = "row", balcony = "slide", awning = "slide", flowers = "slide", pots = "slide", ac = "prop", dish = "prop",
                         pipe = "prop", roofac = "roof", roofdish = "roof", corner = "slide", pilaster = "slide", plinth = "slide", course = "slide",
                         roofborder = "slide", stairs = "slide", pillar = "slide", corbel = "slide"}
+function buildingUi.kindOf(kind)
+    local it = kind and modules.custom(kind)
+    if it then return (it.anchor == "top") and "roof" or "slide" end
+    return buildingUi.winKinds[kind]
+end
+
 buildingUi.flatKinds = {doors = true, pots = true, roofac = true, roofdish = true, pipe = true, pillar = true}
 buildingUi.lookKinds = {windows = true, doors = true, balcony = true, ac = true, dish = true, awning = true, flowers = true, pots = true, stairs = true,
                         pillar = true, corbel = true, roofac = true, roofdish = true}
@@ -6303,6 +7918,7 @@ function buildingUi.applyWins(list, fn)
                     if not next(row.moves) then row.moves = nil end
                 end
             end
+            windowUi.sortRows(c)
             writeField(fid, fieldOf.windows, window.encode(c))
         end
     end
@@ -6313,34 +7929,54 @@ function buildingUi.startWins()
     buildingUi.stopPush()
     ui.keep = nil
     editor.clearObjectSelection()
-    local list     = buildingUi.winList()
-    local side, up = true, true
+    local list           = buildingUi.winList()
+    local side, up, turn = true, true, true
     for _, w in ipairs(list) do
         side = side and (w.prop or w.roof)
         up   = up and not w.flat
+        turn = turn and w.roof
     end
     if #list == 0 then return end
-    buildingUi.push = {kind = "wins", fid = list[1].fid, align = editor.getAxisGizmoAlignment(), mode = editor.getAxisGizmoMode(), side = side, up = up}
+    buildingUi.push = {kind = "wins", fid = list[1].fid, align = editor.getAxisGizmoAlignment(), mode = editor.getAxisGizmoMode(), side = side, up = up, turn = turn}
     editor.setAxisGizmoMode(editor.AxisGizmoMode_Translate)
     editor.setAxisGizmoAlignment(editor.AxisGizmoAlignment_Local)
     editor.setAxisGizmoTranslateLock(true, side, up)
+    if turn then editor.setAxisGizmoRotateLock(false, false, true) end
     statusText = (side and up and "drag the arrows: the chosen fittings go anywhere on the building's walls, they stay against them")
                  or (side and "drag the arrows: the chosen ones move sideways, their height stays")
                  or (up and "drag the arrows: the chosen ones slide along their wall and up or down") or "drag the arrow: the chosen ones slide along their wall"
 end
 
 function buildingUi.winsShift(p)
+    if p.spun then
+        local d = quat(editor.getAxisGizmoTransform():toQuatF()) * vec3(1, 0, 0)
+        local r = math.deg(math.atan2(p.dir0.x * d.y - p.dir0.y * d.x, p.dir0.x * d.x + p.dir0.y * d.y))
+        p.dr    = buildingUi.pushStep and roundNear(r, buildingUi.turnStep) or r
+        return
+    end
     local delta = vec3(editor.getAxisGizmoTransform():getColumn(3)) - p.start
     local step  = buildingUi.pushStep and building.defaults.push or nil
-    local function snap(v) return step and math.floor(v / step + 0.5) * step or v end
+    local function snap(v) return step and roundNear(v, step) or v end
     p.ds    = snap(delta:dot(p.along))
     p.dv    = snap(delta:dot(vec3(-p.along.y, p.along.x, 0)))
     p.dz    = p.up and snap(delta.z) or 0.0
     p.shift = p.side and vec3(snap(delta.x), snap(delta.y), p.dz) or p.along * p.ds + vec3(0, 0, p.dz)
 end
 
+function buildingUi.turnWins(list, deg)
+    if math.abs(deg) < 1e-6 then return end
+    transaction("MageTurnWindows", function()
+        buildingUi.applyWins(list, function(mv)
+            local r = ((mv.r or 0.0) + deg + 180.0) % 360.0 - 180.0
+            mv.r    = math.abs(r) > 1e-6 and r or nil
+        end)
+    end)
+    statusText = tr("%d turned by %s degrees", #list, string.format("%.0f", deg))
+end
+
 function buildingUi.winsEnd(p)
     local all = buildingUi.winList()
+    if p.spun then return buildingUi.turnWins(all, p.dr) end
     if p.shift:length() < 1e-6 then return end
     local list, props = buildingUi.splitWins(all)
     transaction("MageMoveWindows", function()
@@ -6386,6 +8022,7 @@ function buildingUi.applyProps(list, fn)
                 if m.pins and #m.pins == 0 then m.pins = nil end
                 if m.moves and not next(m.moves) then m.moves = nil end
             end
+            windowUi.sortRows(c)
             writeField(fid, fieldOf.windows, window.encode(c))
         end
     end
@@ -6429,7 +8066,7 @@ function buildingUi.removeWins()
     local rows, props = buildingUi.splitWins(list)
     if #list == 0 then return end
     transaction("MageRemove", function()
-        buildingUi.applyWins(rows, function(mv, _, w) mv.off, mv.stay = true, buildingUi.winKinds[w.kind] == "row" or nil end)
+        buildingUi.applyWins(rows, function(mv, _, w) mv.off, mv.stay = true, buildingUi.kindOf(w.kind) == "row" or nil end)
         buildingUi.applyProps(props, function(m, w, i)
             if i then
                 table.remove(m.pins, i)
@@ -6450,10 +8087,11 @@ function buildingUi.winModel(list, kind, value)
     end
     local rows, props = buildingUi.splitWins(same)
     local mw, mh      = modules.hole(value)
+    local ms, mr      = modules.shape(value)
     transaction("MageWindowModel", function()
         buildingUi.applyWins(rows, function(mv)
             mv.dae = value
-            if mw then mv.w, mv.h, mv.style, mv.dir, mv.rise = mw, mh, "rect", nil, nil end
+            if mw then mv.w, mv.h, mv.style, mv.dir, mv.rise = mw, mh, ms, nil, mr end
         end)
         buildingUi.applyProps(props, function(m, w, i)
             if i then
@@ -6482,9 +8120,18 @@ function buildingUi.drawWins(ids)
                    ui.act("bldwinunpick", iconOf.unpick, "choose none")}
     items[1].tip = "the chosen ones go. where a window or door was, the wall closes"
     items[2].tip = "the chosen ones go back to where the settings put them, a window or door with its row's model"
-    local hit = ui.row(items)
+    local p      = buildingUi.push
+    if p and p.turn then
+        items[4]     = ui.act("bldwinturnl", iconOf.turnLeft, "turn left")
+        items[5]     = ui.act("bldwinturnr", iconOf.turnRight, "turn right")
+        items[4].tip = "15 degrees. the editor's rotate gizmo turns them freely"
+        items[5].tip = items[4].tip
+    end
+    local hit         = ui.row(items)
     local rows, props = buildingUi.splitWins(list)
-    if hit == "bldwinremove" then
+    if hit == "bldwinturnl" or hit == "bldwinturnr" then
+        buildingUi.turnWins(list, (hit == "bldwinturnl") and buildingUi.turnStep or -buildingUi.turnStep)
+    elseif hit == "bldwinremove" then
         return buildingUi.removeWins()
     elseif hit == "bldwinback" then
         transaction("MageReset", function()
@@ -6502,10 +8149,14 @@ function buildingUi.drawWins(ids)
         buildingUi.dropWins()
         return
     end
+    local w0  = list[1]
+    local c0  = #list == 1 and w0.kind == "doors" and not w0.slide and windowUi.read(w0.fid)
+    local row = c0 and c0.floors[w0.fi]
+    if row and row.at then return buildingUi.drawDoorPanel(ids, w0.fid, w0.fi, lookup(row.park and "parking" or "door")) end
     local kind = list[1].kind
     if not buildingUi.lookKinds[kind] then return end
     local opts = {}
-    for _, path in ipairs(modules.list(kind)) do opts[#opts + 1] = {value = path, label = modules.label(path)} end
+    for _, path in ipairs(modules.list(kind)) do opts[#opts + 1] = windowUi.modelOption(path) end
     local picked, value = windowUi.picker("bldwinmodel", lookup("model"), nil, opts, lookup("choose a model"), function(v)
         buildingUi.winModel(list, kind, v)
     end)
@@ -6513,53 +8164,19 @@ function buildingUi.drawWins(ids)
         statusText = tr("%s: %s", lookup("model"), modules.label(value))
     end
     local only = true
-    for _, w in ipairs(list) do only = only and buildingUi.winKinds[w.kind] == "row" end
+    for _, w in ipairs(list) do only = only and buildingUi.kindOf(w.kind) == "row" end
     if only then buildingUi.drawWinOwn(list) end
 end
 
-buildingUi.backStates = {{key = "wall", label = "a wall right behind", icon = iconOf.niche},
-                         {key = "hall", label = "a dark entrance hall", icon = iconOf.backHall},
-                         {key = "open", label = "open, for an interior of your own", icon = iconOf.through}}
-buildingUi.backAuto   = {key = "auto", label = "by the model: a hall behind an open door", icon = iconOf.door}
+buildingUi.backStates = windowUi.backStates
+buildingUi.backLabel  = windowUi.backLabel
 
-function buildingUi.backLabel(key)
-    for _, st in ipairs(buildingUi.backStates) do
-        if st.key == key then return st.label end
-    end
-    return buildingUi.backAuto.label
-end
-
-function buildingUi.drawBack(ids, list)
-    local cur = nil
-    for _, c in ipairs(buildingUi.floorsIn(list)) do
-        for _, fl in ipairs((windowUi.peek(c.fid) or {floors = {}}).floors) do
-            if fl.at and cur == nil then cur = fl.back or "auto" end
-        end
-    end
-    if not cur then return end
-    local states = {buildingUi.backAuto}
-    for _, st in ipairs(buildingUi.backStates) do states[#states + 1] = st end
-    ui.prop(lookup("behind the opening"))
-    local hit = ui.cycle("blddoorbehind", "behind the opening", states, cur)
-    tip("what is seen through a door that stands open. by the model: a dark entrance hall behind a door model that leaves its opening open, a wall right behind any other")
-    if not hit then return end
-    buildingUi.writeCells(ids, buildingUi.floorsIn(list), function(c)
-        for _, fl in ipairs(c.floors) do
-            if fl.at then fl.back = (hit ~= "auto") and hit or nil end
-        end
-    end, "doors", true)
-    statusText = tr("%s: %s", lookup("behind the opening"), lookup(buildingUi.backLabel(hit)))
-end
-
-function buildingUi.winOwnSeed(mv, row)
-    if mv.w or mv.h or mv.style or mv.depth then return end
-    local w, h   = modules.hole(mv.dae or "")
+function buildingUi.fitDae(mv, row)
+    local d = mv.dae or row.dae
+    if not (d and modules.atlasOf(d)) then return end
     local rw, rh = window.rowSize(row)
-    mv.w, mv.h   = w or rw, h or rh
-    mv.style     = w and "rect" or row.style
-    mv.dir       = (mv.style == "quarter") and row.dir or nil
-    mv.rise      = (mv.style ~= "rect") and row.rise or nil
-    mv.depth     = row.depth
+    local nd     = modules.variant(d, {w = mv.w or rw, h = mv.h or rh})
+    mv.dae       = (nd ~= row.dae) and nd or nil
 end
 
 function buildingUi.winOwnNow(w)
@@ -6567,20 +8184,17 @@ function buildingUi.winOwnNow(w)
     local row = c and c.floors[w.fi]
     if not row then return nil end
     local mv     = row.moves and row.moves[w.slot] or {}
-    local x, y   = modules.hole(mv.dae or "")
+    local fixed  = mv.dae and not modules.atlasOf(mv.dae)
+    local x, y   = modules.hole(fixed and mv.dae or "")
+    local ms, mr = modules.shape(mv.dae or "")
     local rw, rh = window.rowSize(row)
-    return {w = mv.w or x or rw, h = mv.h or y or rh, style = mv.style or (x and "rect") or row.style, dir = mv.dir or row.dir,
-            rise = mv.rise or row.rise, depth = mv.depth or row.depth or c.depth, tex = mv.tex, mv = mv,
+    return {w = mv.w or x or rw, h = mv.h or y or rh, style = mv.style or (x and ms) or row.style, dir = mv.dir or row.dir,
+            rise = mv.rise or (x and mr) or row.rise, depth = mv.depth or row.depth or c.depth, tex = mv.tex or row.tex, sink = mv.sink or row.sink or c.sink, mv = mv,
             back = mv.back or row.back or (modules.openDoor(mv.dae or row.dae or "") and "hall" or "wall")}
 end
 
-function buildingUi.winOwnWrite(rows, label, fn, plain)
-    transaction("MageWindowOwn", function()
-        buildingUi.applyWins(rows, function(mv, row)
-            if not plain then buildingUi.winOwnSeed(mv, row) end
-            fn(mv, row)
-        end)
-    end)
+function buildingUi.winOwnWrite(rows, label, fn)
+    transaction("MageWindowOwn", function() buildingUi.applyWins(rows, fn) end)
     statusText = label
 end
 
@@ -6591,14 +8205,13 @@ function buildingUi.winOwnProp(rows, field, label)
         if now and now.mv[field] ~= nil then own = true end
     end
     ui.prop(label, own and ui.blue or nil)
-    if not own then return end
-    if ui.smallIcon("bldwinownback_" .. field, iconOf.restore, lookup("like the row"), nil, 18, nil, lookup("this one takes the row's value again")) then
-        buildingUi.winOwnWrite(rows, tr("%s: %s", lookup(label), lookup("like the row")), function(mv)
+    if ui.backIcon("bldwinownback_" .. field, own, lookup("this one takes the row's value again")) then
+        buildingUi.winOwnWrite(rows, tr("%s: %s", lookup(label), lookup("like the row")), function(mv, row)
             mv[field] = nil
             if field == "style" then mv.dir, mv.rise = nil, nil end
-        end, true)
+            if field == "w" or field == "h" then buildingUi.fitDae(mv, row) end
+        end)
     end
-    imgui.SameLine()
 end
 
 function buildingUi.drawWinOwn(rows)
@@ -6609,10 +8222,25 @@ function buildingUi.drawWinOwn(rows)
         local v = ui.number("bldwinown" .. field, "bldwinown" .. field .. "dec", "bldwinown" .. field .. "inc", cur, lim[1], lim[2], lim[3])
         if v then buildingUi.winOwnWrite(rows, tr("%s set to %s", lookup(label), string.format("%g", v)), function(mv) mv[field] = v end) end
     end
-    num("w", "opening width", window.limits.width, now.w)
-    num("h", "opening height", window.limits.height, now.h)
-    local row0 = windowUi.peek(rows[1].fid)
-    row0       = row0 and row0.floors[rows[1].fi]
+    local cfg0   = windowUi.peek(rows[1].fid)
+    local row0   = cfg0 and cfg0.floors[rows[1].fi]
+    local dae0   = now.mv.dae or (row0 and row0.dae)
+    local locked = row0 ~= nil and dae0 ~= nil and not modules.atlasOf(dae0) and window.modOf(cfg0, row0.at and "doors" or "windows") ~= nil
+    if locked then
+        ui.prop(lookup("size"))
+        textv(tr("%s x %s m, from the game's file", string.format("%g", now.w), string.format("%g", now.h)), ui.grey)
+    else
+        for _, f in ipairs({{"w", "opening width", window.limits.width, now.w}, {"h", "opening height", window.limits.height, now.h}}) do
+            buildingUi.winOwnProp(rows, f[1], f[2])
+            local v = ui.number("bldwinown" .. f[1], "bldwinown" .. f[1] .. "dec", "bldwinown" .. f[1] .. "inc", f[4], f[3][1], f[3][2], f[3][3])
+            if v then
+                buildingUi.winOwnWrite(rows, tr("%s set to %s", lookup(f[2]), string.format("%g", v)), function(mv, row)
+                    mv[f[1]] = v
+                    buildingUi.fitDae(mv, row)
+                end)
+            end
+        end
+    end
     if row0 and not row0.at then
         buildingUi.winOwnProp(rows, "z", "bottom of the window above the floor")
         local lim = window.limits.sill
@@ -6637,6 +8265,21 @@ function buildingUi.drawWinOwn(rows)
         end)
     end
     if now.style ~= "rect" then num("rise", "height of the arch", {0.05, 50.0, (now.w or 1.0) / 2.0}, now.rise or now.w / 2.0) end
+    local dae = now.mv.dae or (row0 and row0.dae)
+    local at  = dae and modules.atlasOf(dae)
+    if dae and modules.model(dae) and not modules.flat(dae) and not modules.onFace(dae) then
+        local lim = window.limits.sink
+        num("sink", (row0 and row0.at) and "how deep the door sits in the wall" or "how deep the window sits in the wall", {lim[1], lim[2], (row0 and row0.sink) or windowUi.peek(rows[1].fid).sink},
+            now.sink)
+    end
+    if at then
+        windowUi.atlasLook("bldwinown", at, lookup("model"), function(o)
+            buildingUi.winOwnWrite(rows, lookup("model"), function(mv, row)
+                local d = mv.dae or row.dae
+                if d and modules.atlasOf(d) then mv.dae = modules.variant(d, o) end
+            end)
+        end)
+    end
     local touch = false
     for _, w in ipairs(rows) do
         local rep = window.reportOf(w.fid)
@@ -6709,11 +8352,11 @@ function buildingUi.drawPins(ids, list, key)
     local floors, n = buildingUi.floorsIn(list), 0
     for _, c in ipairs(floors) do
         local m = (windowUi.read(c.fid) or {mods = {}}).mods[key]
-        for _ in pairs(m and m.drop or {}) do n = n + 1 end
+        n       = n + tableSize(m and m.drop)
         for _, pin in ipairs(m and m.pins or {}) do
             if not pin.from then n = n + 1 end
         end
-        for _ in pairs(m and m.moves or {}) do n = n + 1 end
+        n = n + tableSize(m and m.moves)
     end
     if n == 0 then return end
     ui.prop(lookup("changed in the world"))
@@ -6741,10 +8384,11 @@ function buildingUi.draw(id)
         statusText = b.free and "this part is not linked" or "this part is linked"
     elseif hit then
         k, buildingUi.sel = j, {}
+        if buildingUi.follow then buildingUi.focus(list[j].ids) end
     end
     buildingUi.partId                       = list[k].ids[1]
     buildingUi.partsNow, buildingUi.partNow = list, k
-    local p           = buildingUi.push
+    local p                                 = buildingUi.push
     if p and p.kind == "move" and p.fid ~= list[k].ids[1] then buildingUi.stopPush() end
     local ids         = list[k].ids
     buildingUi.prune(ids)
@@ -6756,7 +8400,12 @@ function buildingUi.draw(id)
     local sel            = buildingUi.selected(ids)
     local rows, onlyRows = buildingUi.fullRows(ids)
     buildingUi.drawPush(sel)
-    if #sel == 0 then buildingUi.drawLook(ids) else buildingUi.drawFaces(ids, sel, not onlyRows) end
+    if #sel == 0 then
+        buildingUi.drawLook(ids)
+        buildingUi.drawFloors(ids, true)
+    else
+        buildingUi.drawFaces(ids, sel, not onlyRows)
+    end
     if onlyRows then buildingUi.drawFloors(rows) end
     buildingUi.drawModels(ids)
 end
@@ -6788,22 +8437,24 @@ windowUi.missText = {
     ["meets a tunnel"]                               = "meets a tunnel but does not fit in its side",
     ["does not fit inside the wall along its length"] = "does not fit inside the wall along its length",
     ["overlaps another opening"]                     = "overlaps another opening",
+    ["overlaps a parking"]                           = "overlaps the opening of a parking",
     ["a closed wall has no ends"]                    = "a closed wall has no ends",
+    ["below the ground"]                             = "below the ground",
 }
 
 windowUi.missText["the wall bends here"] = "the wall bends here"
 
-function windowUi.drawMisses(id, cfg, nameOf)
+function windowUi.drawMisses(id, cfg, nameOf, only)
     local rep = window.reportOf(id)
     if not (rep and rep.sig == window.encode(cfg)) then return end
     for n = 1, #cfg.floors do
         local why = rep.miss[n]
-        if why then text(tr("%s: left out - %s", nameOf(n, cfg.floors[n]), lookup(windowUi.missText[why] or why)), ui.orange) end
+        if why and (not only or only[n]) then text(tr("%s: left out - %s", nameOf(n, cfg.floors[n]), lookup(windowUi.missText[why] or why)), ui.orange) end
     end
 end
 
 function windowUi.writeWall(ids, cfg)
-    if cfg then table.sort(cfg.floors, function(a, b) return a.sill < b.sill end) end
+    windowUi.sortRows(cfg)
     transaction("MageWindows", function()
         for _, id in ipairs(ids) do writeField(id, fieldOf.windows, cfg and window.encode(cfg) or "") end
     end)
@@ -6871,6 +8522,12 @@ function windowUi.drawOpenings(picked, ids, oneWall)
                                                        {key = "along", label = "along the wall, a tunnel from end to end", icon = iconOf.tunnel}},
                               onEnd and "along" or "across")
     end
+    local d0 = window.newFloor("round")
+    if ui.backIcon("openkind_back", (fl.kind or "through") ~= "through" or (fl.face ~= nil and not onEnd)) then
+        fl.kind, fl.face = "through", nil
+        changed          = true
+        statusText       = tr("%s: %s", lookup("kind of opening"), lookup("through opening"))
+    end
     hit = ui.row({kindIt, faceIt})
     if hit == "openkind" then
         fl.kind = kindIt.next
@@ -6885,7 +8542,7 @@ function windowUi.drawOpenings(picked, ids, oneWall)
         changed = true
     end
     local place = ui.cycle("openplace", "placing", {{key = "one", label = "one opening", icon = iconOf.openOne},
-                                                    {key = "row", label = "a row along the wall", icon = iconOf.openRow}}, fl.at and "one" or "row")
+                                                    {key = "row", label = "a row along the wall", icon = iconOf.openRow}}, fl.at and "one" or "row", nil, "one")
     if place == "one" and not fl.at then
         fl.at   = 0.5
         changed = true
@@ -6895,6 +8552,11 @@ function windowUi.drawOpenings(picked, ids, oneWall)
     end
     if ui.beginProps("openprops") then
         ui.prop(lookup("shape"))
+        if ui.backIcon("openstyle_back", gateUi.kindOf(fl) ~= gateUi.kindOf(d0)) then
+            gateUi.setKind(fl, gateUi.kindOf(d0))
+            fl.rise = nil
+            changed = true
+        end
         local k = windowUi.kindButton("openstyle", fl)
         if k then
             gateUi.setKind(fl, k)
@@ -6912,7 +8574,7 @@ function windowUi.drawOpenings(picked, ids, oneWall)
                             {key = "sill", label = "bottom of the opening above the base"}, {key = "gap", label = "gap length"}}) do
             if f.key ~= "gap" or not (fl.at or fl.count) then
                 ui.prop(lookup(f.label))
-                local v = windowUi.number("open" .. f.key, fl[f.key], f.key)
+                local v = windowUi.number("open" .. f.key, fl[f.key], f.key, d0[f.key])
                 if v then
                     fl[f.key] = v
                     changed   = true
@@ -6922,9 +8584,9 @@ function windowUi.drawOpenings(picked, ids, oneWall)
         if windowUi.drawRowMore(fl, "open", cfg.margin) then changed = true end
         if fl.kind == "niche" then
             ui.prop(lookup(onEnd and "how deep into the wall" or "niche depth"))
-            local v = windowUi.number("opendepth", fl.depth or cfg.depth, "depth")
+            local v, back = windowUi.number("opendepth", fl.depth or cfg.depth, "depth", cfg.depth)
             if v then
-                fl.depth = v
+                fl.depth = (not back) and v or nil
                 changed  = true
             end
         end
@@ -6946,17 +8608,48 @@ end
 -- =============================================================================
 
 local tabUi = {active = "sidewalks", shapes = require('editor/mage/modules/Shape'), shape = nil, sync = true, wallCache = nil, wallList = nil,
-               objCache = {}, wallObj = nil}
+               objCache = {}}
+
+local treeWins = {}
+
+local function hideTree()
+    if #treeWins > 0 then return end
+    for i = 0, 64 do
+        local nm = "scenetree" .. i
+        if editor.isWindowVisible(nm) then
+            editor.hideWindow(nm)
+            treeWins[#treeWins + 1] = nm
+        end
+    end
+end
+
+local function showTree()
+    local back = false
+    for _, nm in ipairs(treeWins) do
+        editor.showWindow(nm)
+        back = back or editor.isWindowVisible(nm)
+    end
+    if #treeWins > 0 and not back then extensions.editor_sceneTree.openSceneTree() end
+    treeWins = {}
+end
 
 local placeUi = {mode = nil, turn = 0, k = 0, ghost = nil, entry = nil, roads = {}, lines = nil, linesKey = nil, job = nil, spawn = nil,
-                 seed     = 1, was = nil, r = nil, far = 2000, budget = 0.02, perFrame = 6, turnStep = 15, maxSeed = 99999, linesAt = -math.huge,
-                 linesAge = 0.5, anchor = nil, dragMin = 1.0, atan2 = math.atan2 or math.atan,
-                 xs       = {scope = "one", buf = nil, open = {}, pick = {}, hover = nil, space = 5.0}}
+                 seed     = 1, was = nil, r = nil, far = 2000, budget = 0.02, turnStep = 15, maxSeed = 99999, linesAt = -math.huge,
+                 linesAge = 0.5, anchor = nil, dragMin = 1.0, atan2 = math.atan2 or math.atan, clock = hptimer(), stepEnd = nil, gap = nil,
+                 xs       = {scope = "one", buf = nil, open = {}, pick = {}, hover = nil, space = 5.0},
+                 lift     = 10000.0, faceFlat = 0.2, hist = {}, at = 0, histMax = 30}
+
+function placeUi.paced()
+    local now   = placeUi.clock:stop()
+    local gap   = placeUi.stepEnd and (now - placeUi.stepEnd) / 1000 or 0.0
+    placeUi.gap = placeUi.gap and placeUi.gap * 0.7 + gap * 0.3 or gap
+    return math.min(consts.stepMax, math.max(placeUi.budget, placeUi.gap * consts.stepShare))
+end
 
 function placeUi.opts()
     local o, lib = {}, building.saved()
     for k, v in pairs(town.defaults) do o[k] = v end
-    for k, v in pairs(type(lib.opts) == "table" and lib.opts or {}) do
+    for k, v in pairs(lib.opts) do
         if town.defaults[k] ~= nil and type(v) == type(town.defaults[k]) then o[k] = v end
     end
     o.seed = placeUi.seed
@@ -6965,7 +8658,6 @@ end
 
 function placeUi.setOpt(key, v)
     local ok = building.editSaved(function(d)
-        d.opts      = type(d.opts) == "table" and d.opts or {}
         d.opts[key] = v
     end)
     if not ok then statusText = "could not write the saved buildings file" end
@@ -6974,14 +8666,14 @@ end
 
 function placeUi.pool()
     local lib, names, out = building.saved(), {}, {}
-    local gen             = type(lib.gen) == "table" and lib.gen or {}
-    for n, on in pairs(gen) do
+    for n, on in pairs(lib.gen) do
         if on == true and lib.items[n] then names[#names + 1] = n end
     end
     table.sort(names)
     for _, n in ipairs(names) do
         if town.shapeOf(lib.items[n]) then out[#out + 1] = {name = n, t = lib.items[n]} end
     end
+    for _, e in ipairs(placeUi.kitPool()) do out[#out + 1] = e end
     if #out == 0 then out[1] = {t = building.defaultTemplate()} end
     return out
 end
@@ -6990,11 +8682,14 @@ function placeUi.placing()
     return editor.editModes.magePlace ~= nil and editor.editMode == editor.editModes.magePlace
 end
 
-function placeUi.next()
+function placeUi.next(any)
     local e
-    if placeUi.mode == "random" then
+    local typed = placeUi.kind and placeUi.kindPool(placeUi.kind) or {}
+    if #typed > 0 then
+        e = town.fresh(typed[math.min(#typed, math.floor(placeUi.r() * #typed) + 1)], placeUi.r) or {t = building.defaultTemplate(), mod = true}
+    elseif placeUi.mode == "random" or any then
         local pool = placeUi.pool()
-        e          = pool[math.min(#pool, math.floor(placeUi.r() * #pool) + 1)]
+        e          = town.fresh(pool[math.min(#pool, math.floor(placeUi.r() * #pool) + 1)], placeUi.r) or {t = building.defaultTemplate(), mod = true}
     else
         local lib = building.saved()
         local t   = lib.default and lib.items[lib.default]
@@ -7002,6 +8697,52 @@ function placeUi.next()
     end
     e.shape       = town.shapeOf(e.t)
     placeUi.entry = e
+    local h       = placeUi.hist
+    while #h > placeUi.at do h[#h] = nil end
+    h[#h + 1] = e
+    if #h > placeUi.histMax then table.remove(h, 1) end
+    placeUi.at = #h
+    placeUi.show()
+end
+
+function placeUi.step(dir)
+    local h = placeUi.hist
+    if dir < 0 then
+        if placeUi.at <= 1 then return end
+        placeUi.at = placeUi.at - 1
+    elseif placeUi.at < #h then
+        placeUi.at = placeUi.at + 1
+    else
+        return placeUi.next(true)
+    end
+    placeUi.entry = h[placeUi.at]
+    placeUi.show()
+end
+
+function placeUi.show()
+    preview.placeClear()
+    local e      = placeUi.entry
+    local f      = core_camera.getForward()
+    if e and e.shape and f.x * f.x + f.y * f.y > placeUi.faceFlat * placeUi.faceFlat then
+        placeUi.turn = math.deg(placeUi.atan2(-f.y, -f.x) - e.shape.front) % 360
+    end
+    local list   = e and e.t and building.instantiate(e.t, vec3(0, 0, placeUi.lift), {base = placeUi.lift, frame = true})
+    if not list then return end
+    building.placeGhosts(list)
+    building.index(true)
+    local ids = {}
+    for _, d in ipairs(list) do ids[#ids + 1] = d.id end
+    local ok, err = pcall(preview.placeShow, ids, placeUi.lift)
+    for _, id in ipairs(ids) do store.take(id) end
+    building.index(true)
+    if not ok then
+        preview.placeClear()
+        statusText = tr("could not show the building: %s", tostring(err))
+    end
+end
+
+function placeUi.cast(ray)
+    return town.castPast(ray.pos, ray.dir, placeUi.far, preview.placeHit)
 end
 
 function placeUi.start(kind)
@@ -7009,6 +8750,7 @@ function placeUi.start(kind)
     buildingUi.pickMode(false)
     placeUi.mode = kind
     placeUi.r    = placeUi.r or town.rng(os.time())
+    placeUi.hist, placeUi.at = {}, 0
     placeUi.next()
     if not placeUi.placing() then
         placeUi.was = editor.editMode
@@ -7019,6 +8761,8 @@ function placeUi.start(kind)
 end
 
 function placeUi.stop()
+    preview.placeClear()
+    placeUi.hist, placeUi.at                    = {}, 0
     placeUi.mode, placeUi.ghost, placeUi.anchor = nil, nil, nil
     if placeUi.placing() then editor.selectEditMode(placeUi.was or editor.editModes.objectSelect) end
     placeUi.was = nil
@@ -7052,13 +8796,13 @@ function placeUi.spot(hit, e, free)
     if o.snap and not free then
         local s = town.snapAt(placeUi.snapLines(), hit, e, placeUi.k, o.setback)
         if s then
-            return {at = s.at, yaw = s.yaw, polys = s.polys, base = town.standOn(s.polys, hit.z), snapped = true}
+            return {at = s.at, yaw = s.yaw, polys = s.polys, base = town.standOn(s.polys, hit.z, preview.placeHit), snapped = true}
         end
     end
     local at    = {x = hit.x, y = hit.y}
     local yaw   = math.rad(placeUi.turn)
     local polys = town.outline(e.shape, at, yaw)
-    return {at = at, yaw = yaw, polys = polys, base = town.standOn(polys, hit.z)}
+    return {at = at, yaw = yaw, polys = polys, base = town.standOn(polys, hit.z, preview.placeHit)}
 end
 
 function placeUi.drawGhost(g, e)
@@ -7109,13 +8853,19 @@ function placeUi.update()
     if imgui.IsKeyPressed(imgui.GetKeyIndex(imgui.Key_Escape)) then return placeUi.stop() end
     local e = placeUi.entry
     if not (e and e.shape) then return end
-    if not editor.isViewportHovered() or editor.isAxisGizmoHovered() then return end
-    local mods = editor.keyModifiers or {}
+    if not editor.isViewportHovered() or editor.isAxisGizmoHovered() then return preview.placeHide() end
+    local mods  = editor.keyModifiers
+    local wheel = imgui.GetIO().MouseWheel
+    if mods.ctrl and wheel ~= 0 and not e.group and not placeUi.anchor then
+        placeUi.step(wheel > 0 and 1 or -1)
+        e = placeUi.entry
+        if not (e and e.shape) then return end
+    end
     local ray  = getCameraMouseRay()
-    local d    = ray and castRayStatic(ray.pos, ray.dir, placeUi.far)
-    if type(d) ~= "number" or d >= placeUi.far then
+    local d    = ray and placeUi.cast(ray)
+    if not d or d >= placeUi.far then
         placeUi.ghost = nil
-        return
+        return preview.placeHide()
     end
     local hit = ray.pos + ray.dir * d
     local a   = placeUi.anchor
@@ -7129,7 +8879,12 @@ function placeUi.update()
     else
         placeUi.ghost = placeUi.spot(hit, e, mods.shift)
     end
-    placeUi.drawGhost(placeUi.ghost, e)
+    local g = placeUi.ghost
+    if preview.placeShown() and not g.members then
+        preview.placeMove(g.at.x, g.at.y, g.base - placeUi.lift, g.yaw)
+    else
+        placeUi.drawGhost(g, e)
+    end
     if not a and imgui.IsMouseClicked(0) then
         a              = {hit = hit, ghost = placeUi.ghost}
         placeUi.anchor = a
@@ -7148,26 +8903,28 @@ function placeUi.run(kind)
         return
     end
     placeUi.stop()
-    placeUi.job = {kind = kind, plan = town.newJob(ids, town.obstacles(), placeUi.pool(), placeUi.opts())}
+    placeUi.job = {kind = kind, plan = town.newJob(ids, town.obstacles(), placeUi.pool(), placeUi.opts()), first = true}
     statusText  = "planning the buildings"
+    hideTree()
 end
 
 function placeUi.build()
+    hideTree()
     local j       = placeUi.job
     placeUi.job   = nil
-    placeUi.spawn = {list = j.plan.out, k = 0, made = {}, n = 0, roads = #j.plan.lines, lost = {}}
+    placeUi.spawn = {list = j.plan.out, k = 0, made = {}, n = 0, roads = #j.plan.lines, lost = {}, first = true}
 end
 
 function placeUi.finish()
     local s       = placeUi.spawn
     placeUi.spawn = nil
-    building.commitBatch(s.made)
+    building.commitGhosts(s.made)
+    showTree()
     dirty()
+    if s.n > 0 then placeUi.buildNow = true end
     statusText = tr("%d buildings placed along %d roads (one undo step)", s.n, s.roads)
     if s.failed then statusText = statusText .. ", " .. tr("%d skipped", s.failed) end
-    local lost = {}
-    for name in pairs(s.lost) do lost[#lost + 1] = name end
-    table.sort(lost)
+    local lost = tableKeysSorted(s.lost)
     if #lost > 0 then statusText = statusText .. ". " .. tr("not in this map: %s", table.concat(lost, ", ")) end
 end
 
@@ -7175,6 +8932,7 @@ function placeUi.cancel()
     if placeUi.spawn then return placeUi.finish() end
     placeUi.job = nil
     statusText  = "stopped"
+    showTree()
 end
 
 function placeUi.frame()
@@ -7185,25 +8943,40 @@ function placeUi.frame()
     if not placeUi.placing() then placeUi.mode = nil end
     if placeUi.placing() and not placeUi.mode then editor.selectEditMode(editor.editModes.objectSelect) end
     local j = placeUi.job
-    if j and not j.ready and town.stepJob(j.plan, placeUi.budget) then
+    if not (j and not j.ready) and not placeUi.spawn then
+        placeUi.stepEnd, placeUi.gap = nil, nil
+        return
+    end
+    local share = placeUi.paced()
+    local t0    = os.clock()
+    if j and not j.ready and town.stepJob(j.plan, j.first and consts.busyAfter or share) then
         j.ready = true
         if #j.plan.out == 0 then
             placeUi.job = nil
             statusText  = "no free spot along these roads"
+            showTree()
         elseif j.kind ~= "all" then
             placeUi.build()
+        else
+            showTree()
         end
     end
+    if j then j.first = nil end
     local s = placeUi.spawn
-    if not s then return end
-    local stop = math.min(#s.list, s.k + placeUi.perFrame)
-    for i = s.k + 1, stop do
+    if not s then
+        placeUi.stepEnd = placeUi.clock:stop()
+        return
+    end
+    local most = s.first and consts.busyAfter or share
+    local from = s.k + 1
+    for i = from, #s.list do
+        if i > from and os.clock() - t0 >= most then break end
         local lot      = s.list[i]
         s.k            = i
         local ds, lost = nil, nil
         local ok       = pcall(function()
             ds, lost = building.instantiate(lot.t, vec3(lot.at.x, lot.at.y, lot.base), {yaw = lot.yaw, base = lot.base, frame = true})
-            if ds then building.placeBatch(ds) end
+            if ds then building.placeGhosts(ds) end
         end)
         for _, d in ipairs(ds or {}) do
             if d.id then s.made[#s.made + 1] = d end
@@ -7215,13 +8988,15 @@ function placeUi.frame()
             s.failed = (s.failed or 0) + 1
         end
     end
+    s.first         = nil
+    placeUi.stepEnd = placeUi.clock:stop()
     if s.k >= #s.list then placeUi.finish() end
 end
 
 function placeUi.addRoads()
     local have, added = {}, 0
     for _, id in ipairs(placeUi.roads) do have[id] = true end
-    for _, id in ipairs(getSelection()) do
+    for _, id in ipairs(preview.selectedIds()) do
         if classOf(id) == "DecalRoad" and not have[id] then
             placeUi.roads[#placeUi.roads + 1] = id
             have[id], added                   = true, added + 1
@@ -7251,9 +9026,10 @@ function placeUi.drawTop()
     elseif hit == "bldturnr" then
         placeUi.rotate(1)
     end
-    text(tr("turn: %d degrees", math.floor(placeUi.turn + 0.5) % 360), ui.grey)
+    text(tr("turn: %d degrees", round(placeUi.turn) % 360), ui.grey)
     if placeUi.mode then
         text("click in the world to place it, or hold and drag to turn it toward the mouse. shift: not on the road, esc: stop", ui.grey)
+        text("ctrl+wheel: another building", ui.grey)
     end
 end
 
@@ -7266,7 +9042,7 @@ function placeUi.drawRoadList()
     end
     local keep = {}
     for _, id in ipairs(placeUi.roads) do
-        if scenetree.findObjectById(id) then keep[#keep + 1] = id end
+        if live(id) then keep[#keep + 1] = id end
     end
     placeUi.roads = keep
     for k, id in ipairs(placeUi.roads) do
@@ -7283,7 +9059,7 @@ function placeUi.drawOptions(o)
     local c, v = ui.check("bldsnap", "snap to the chosen roads", o.snap)
     if c then placeUi.setOpt("snap", v) end
     local sides = ui.segment("bldsides", {{key = "front", label = lookup("front to the road"), tip = lookup("the side with the door faces the road")},
-                                          {key = "all", label = lookup("any side to the road"), tip = lookup("any of the four sides faces the road: four times the variety")}}, o.sides)
+                                          {key = "all", label = lookup("any side to the road"), tip = lookup("any of the four sides faces the road: four times the variety")}}, o.sides, nil, nil, d.sides)
     if sides then placeUi.setOpt("sides", sides) end
     if not ui.beginProps("bldgen") then return end
     for _, f in ipairs({{"setback", "distance from the road"}, {"gapMin", "smallest gap between buildings"}, {"gapMax", "largest gap between buildings"}}) do
@@ -7384,10 +9160,8 @@ function placeUi.putGroup(g, e)
     buildingUi.pin(homes[1])
     editor.selectObjects(ids)
     tabUi.active = "buildings"
-    local names  = {}
-    for n in pairs(lost) do names[#names + 1] = n end
-    table.sort(names)
-    statusText = tr("%d buildings imported (one undo step)", #homes)
+    local names  = tableKeysSorted(lost)
+    statusText   = tr("%d buildings imported (one undo step)", #homes)
     if #names > 0 then statusText = statusText .. ". " .. tr("not in this map: %s", table.concat(names, ", ")) end
 end
 
@@ -7472,6 +9246,7 @@ function placeUi.startGroup(members, rec)
         return
     end
     buildingUi.pickMode(false)
+    preview.placeClear()
     placeUi.mode  = "import"
     placeUi.turn  = 0
     placeUi.entry = {group = members, rec = rec, shape = {front = math.pi / 2.0, hi = 0.0, polys = {}}}
@@ -7490,7 +9265,7 @@ function placeUi.homesFor(scope)
     end
     if scope == "selected" then
         local ids = {}
-        for _, id in ipairs(getSelection()) do ids[#ids + 1] = buildingUi.staticOf(id) or id end
+        for _, id in ipairs(preview.selectedIds()) do ids[#ids + 1] = buildingUi.staticOf(id) or id end
         return exchange.homesOf(ids)
     end
     local out = {}
@@ -7638,8 +9413,442 @@ function placeUi.drawHover()
     placeUi.drawGhost(placeUi.groupSpot(hit, e), e)
 end
 
+-- =============================================================================
+-- GENERATOR STYLES
+-- =============================================================================
+
+placeUi.kit = {open = {}, buf = nil}
+
+placeUi.kitLists = {
+    {key = "walls",    label = "wall textures",         kind = "wall"},
+    {key = "ground",   label = "ground floor textures", kind = "wall"},
+    {key = "bases",    label = "wall base textures",    kind = "wall"},
+    {key = "trims",    label = "trim textures",         kind = "wall"},
+    {key = "windows",  label = "windows",               kind = "windows"},
+    {key = "french",   label = "french windows",        kind = "windows"},
+    {key = "arched",   label = "arched windows",        kind = "windows"},
+    {key = "shop",     label = "shop windows",          kind = "windows"},
+    {key = "doors",    label = "doors",                 kind = "doors"},
+    {key = "park",     label = "garage doors",          kind = "doors"},
+    {key = "roofMats", label = "roof textures",         kind = "roof"},
+}
+
+placeUi.kitRanges = {floors = "floors", floor = "floor height", length = "length", front = "front on a street", width = "depth", pitch = "roof slope (degrees)"}
+
+placeUi.kitChances = {street = "a continuous street: attached, narrow fronts", parking = "parking", through = "a passage to the other side", wing = "a wing beside it", setback = "upper floors set back", round = "round",
+                      bays   = "bays", shop = "shops on the ground floor", mixed = "another texture on the end faces",
+                      narrow = "a narrower ground floor, pillars in front", short = "a shorter ground floor, pillars at the ends"}
+
+placeUi.kitExtras = {french = "french windows with small balconies", arch = "arched windows on the top floor", corner = "corners", course = "a band between the floors",
+                     pilaster = "pilasters", roofborder = "a cornice"}
+
+placeUi.kitColors = {{key = "wallColors", label = "wall colors"}, {key = "accentColors", label = "colors of the trims"}}
+
+placeUi.kitRoofs = {{key = "flat", label = "flat roof"}, {key = "gable", label = "two slopes"}, {key = "hip", label = "four slopes"}, {key = "shed", label = "one slope"}}
+
+function placeUi.tagLabel(list, key)
+    for _, t in ipairs(list) do
+        if t.key == key then return lookup(t.label) end
+    end
+    return nil
+end
+
+function placeUi.kitLabel(id)
+    local k = kits.kitOf(id)
+    if k.custom then return k.label end
+    return placeUi.tagLabel(kits.types(), k.type) or k.label or id
+end
+
+function placeUi.typeIcon(key)
+    return iconOf.kitTypes[key] or iconOf.kitTypes.other
+end
+
+function placeUi.flagItems(pre)
+    local cols, items = getFlagCols(), {}
+    for _, t in ipairs(kits.types()) do
+        local on          = kits.flagOn("types", t.key)
+        items[#items + 1] = ui.iconItem(pre .. "typ_" .. t.key, placeUi.typeIcon(t.key), lookup(t.label), on and cols.on or ui.grey, ui.icon)
+    end
+    return items
+end
+
+function placeUi.flagHit(hit, pre)
+    if not hit then return false end
+    local kind, key = hit:sub(#pre + 1):match("^(%a+)_([%w_]+)$")
+    local field     = (kind == "typ") and "types" or nil
+    if not field then return false end
+    local on = not kits.flagOn(field, key)
+    if kits.setFlag(field, key, on) then
+        local label = placeUi.tagLabel(kits.types(), key) or key
+        statusText  = tr(on and "%s: in the generator" or "%s: out of the generator", label)
+    else
+        statusText = lookup("could not write the styles file")
+    end
+    return true
+end
+
+function placeUi.pickType(key)
+    placeUi.kind = (placeUi.kind ~= key) and key or nil
+    local label  = key and placeUi.tagLabel(kits.types(), key) or key
+    statusText   = placeUi.kind and tr("new building: %s", label) or lookup("new building: the default building")
+    if placeUi.mode then placeUi.next() end
+end
+
+function placeUi.kindPool(key)
+    local on, any = {}, {}
+    for _, id in ipairs(kits.list()) do
+        local k = kits.kitOf(id)
+        if k and k.type == key and kits.usable(k) then
+            any[#any + 1] = id
+            if kits.kitOn(id) then on[#on + 1] = id end
+        end
+    end
+    local out = {}
+    for _, id in ipairs((#on > 0) and on or any) do
+        out[#out + 1] = {name = placeUi.kitLabel(id), least = {kits.least(id)}, make = function(r, fit) return kits.make(id, r, fit) end}
+    end
+    return out
+end
+
+function placeUi.toolbar()
+    for _, t in ipairs(kits.types()) do
+        local on = placeUi.kind == t.key
+        if editor.uiIconImageButton(findIcon(placeUi.typeIcon(t.key)), nil, nil, nil, on and imgui.GetStyleColorVec4(imgui.Col_ButtonActive) or nil, "##magekittyp_" .. t.key) then
+            placeUi.pickType(t.key)
+        end
+        imgui.SetItemTooltip(rtl(tr(on and "%s - the next building is of this kind. click for the default building" or "%s - click: the next building is of this kind", lookup(t.label))))
+        imgui.SameLine()
+    end
+    if editor.uiIconImageButton(findIcon(iconOf.kitSettings), nil, nil, nil, nil, "##magekitopen") then
+        editor.showWindow(toolWindowName)
+        tabUi.active                            = "place"
+        ui.openOnce[lookup("generator styles")] = true
+    end
+    imgui.SetItemTooltip(rtl(lookup("the generator's styles")))
+end
+
+function placeUi.kitPool()
+    local out = {}
+    for _, id in ipairs(kits.active()) do
+        out[#out + 1] = {name = placeUi.kitLabel(id), least = {kits.least(id)}, make = function(r, fit) return kits.make(id, r, fit) end}
+    end
+    return out
+end
+
+function placeUi.refImage(field, ref)
+    if kits.valueFields[field] then
+        local v   = kits.wallValue(ref) or ref
+        local mat = texture.material(v)
+        local van = ref:match("^%a+:([%w_%-%.]+)")
+        local e   = van and buildArch.vanilla().byName[van]
+        local obj = mat and scenetree.findObject(mat)
+        local tex = obj and texFor(obj) or (e and windowUi.thumb({path = e.img}))
+        return buildArch.labelOf((e and e.name) or mat or ref), tex
+    end
+    local m = kits.modelOf(ref)
+    local o = windowUi.modelOption(m and m.path or ref)
+    if not o.uv then return o.label, nil end
+    return o.label, windowUi.thumb({mat = o.mat, path = o.img}), o
+end
+
+function placeUi.chip(id, field, ref)
+    local label, tex, o = placeUi.refImage(field, ref)
+    local tipText       = label .. "\n" .. lookup("click to remove")
+    if tex and tex.texId then
+        local box = o and o.box or consts.vec32
+        return {w = box.x + 2 * imgui.GetStyle().FramePadding.x, tip = tipText, draw = function()
+            local hit = (o and imgui.ImageButton("##" .. id, tex.texId, box, imgui.ImVec2(o.uv[1], o.uv[2]), imgui.ImVec2(o.uv[3], o.uv[4])))
+                        or (not o and imgui.ImageButton("##" .. id, tex.texId, box))
+            return hit and id or nil
+        end}
+    end
+    local it = ui.btnItem(label, id, ui.off)
+    it.tip   = tipText
+    return it
+end
+
+function placeUi.save(ok)
+    if not ok then statusText = lookup("could not write the styles file") end
+    return ok
+end
+
+function placeUi.kitReset(kid, field, pre)
+    local k = kits.kitOf(kid)
+    if k.custom or not kits.edited(kid, field) then return nil end
+    return ui.act(pre .. "_back", iconOf.restore, "back to the default value")
+end
+
+function placeUi.drawKitList(kid, f, j)
+    local pre  = "kitl_" .. j .. "_" .. f.key
+    local cur  = kits.valueOf(kid, f.key)
+    local back = placeUi.kitReset(kid, f.key, pre)
+    if ui.row({ui.textItem(rtl(lookup(f.label)) .. " (" .. #cur .. ")"), back}) and back then
+        placeUi.save(kits.reset(kid, f.key))
+        statusText = tr("%s: %s", lookup(f.label), lookup("default"))
+    end
+    local items = {}
+    for i, ref in ipairs(cur) do items[#items + 1] = placeUi.chip(pre .. "_" .. i, f.key, ref) end
+    local hit = ui.row(items)
+    local i   = hit and tonumber(hit:match("_(%d+)$"))
+    if i then
+        local left = {}
+        for n, ref in ipairs(cur) do
+            if n ~= i then left[#left + 1] = ref end
+        end
+        placeUi.save(kits.set(kid, f.key, left))
+    end
+    local function add(v)
+        if windowUi.trying() or type(v) ~= "string" or v == "" then return end
+        for _, ref in ipairs(cur) do
+            if ref == v then return end
+        end
+        local more = {}
+        for _, ref in ipairs(cur) do more[#more + 1] = ref end
+        more[#more + 1] = v
+        placeUi.save(kits.set(kid, f.key, more))
+    end
+    if f.kind == "wall" or f.kind == "roof" then
+        windowUi.texPick(pre .. "_add", f.kind, nil, "none", lookup("add a texture"), nil, function(v) add(v) end)
+    else
+        windowUi.picker(pre .. "_add", nil, nil, windowUi.modelOptions(f.kind), lookup("add a model"), function(v) add(v) end)
+    end
+end
+
+function placeUi.drawKitChoice(kid, key, label, opts, j)
+    local pre  = "kitc_" .. j .. "_" .. key
+    local cur  = kits.valueOf(kid, key)
+    local have = {}
+    for _, v in ipairs(cur) do have[v] = true end
+    local items = {ui.textItem(rtl(lookup(label)))}
+    for i, o in ipairs(opts) do items[#items + 1] = ui.btnItem(lookup(o.label), pre .. "_" .. i, have[o.key] and ui.pick or ui.off, have[o.key] and ui.white or ui.grey) end
+    items[#items + 1] = placeUi.kitReset(kid, key, pre)
+    local hit = ui.row(items)
+    if hit == pre .. "_back" then
+        placeUi.save(kits.reset(kid, key))
+        return
+    end
+    local i = hit and tonumber(hit:match("_(%d+)$"))
+    if not i then return end
+    local out = {}
+    for _, o in ipairs(opts) do
+        if (have[o.key] and o.key ~= opts[i].key) or (not have[o.key] and o.key == opts[i].key) then out[#out + 1] = o.key end
+    end
+    placeUi.save(kits.set(kid, key, out))
+end
+
+function placeUi.drawKitColors(kid, j, field, label)
+    local pre   = "kitcol_" .. j .. "_" .. field
+    local cur   = kits.valueOf(kid, field)
+    local fh    = imgui.GetFrameHeight()
+    local items = {ui.textItem(rtl(lookup(label)))}
+    for i, hex in ipairs(cur) do
+        local c = modules.hexColor(hex)
+        items[#items + 1] = {w = fh, tip = lookup("click to remove"), draw = function()
+            return imgui.ColorButton("##" .. pre .. "_" .. i, color4(c), imgui.ColorEditFlags_NoAlpha, imgui.ImVec2(fh, fh)) and (pre .. "_" .. i) or nil
+        end}
+    end
+    items[#items + 1] = placeUi.kitReset(kid, field, pre)
+    local hit = ui.row(items)
+    if hit == pre .. "_back" then
+        placeUi.save(kits.reset(kid, field))
+        return
+    end
+    local i = hit and tonumber(hit:match("_(%d+)$"))
+    if i then
+        local left = {}
+        for n, hex in ipairs(cur) do
+            if n ~= i then left[#left + 1] = hex end
+        end
+        placeUi.save(kits.set(kid, field, left))
+    end
+    local c = windowUi.tintRow(pre .. "_add", nil, nil)
+    if type(c) == "table" then
+        local hex  = string.format("%02x%02x%02x", round(c[1] * 255), round(c[2] * 255), round(c[3] * 255))
+        local more = {}
+        for _, h in ipairs(cur) do
+            if h ~= hex then more[#more + 1] = h end
+        end
+        more[#more + 1] = hex
+        placeUi.save(kits.set(kid, field, more))
+    end
+end
+
+function placeUi.drawKitNumbers(kid, j)
+    if not ui.beginProps("kitn_" .. j) then return end
+    for _, key in ipairs(kits.rangeKeys) do
+        local l    = kits.ranges[key]
+        local cur  = kits.valueOf(kid, key)
+        local def  = kits.defaultOf(kid, key)
+        local step = l[4] and 1 or nil
+        for side = 1, 2 do
+            ui.prop(tr(side == 1 and "%s: least" or "%s: most", lookup(placeUi.kitRanges[key])))
+            local n = ui.number("kitn_" .. j .. key .. side, "kitnm_" .. j .. key .. side, "kitnp_" .. j .. key .. side, cur[side], l[1], l[2], def and def[side], step)
+            if n then
+                local v = {cur[1], cur[2]}
+                v[side] = n
+                if v[1] > v[2] then v[3 - side] = n end
+                placeUi.save(kits.set(kid, key, v))
+            end
+        end
+    end
+    ui.endProps()
+end
+
+function placeUi.drawKitOdds(kid, j, kind, keys, labelOf)
+    if not ui.beginProps("kito_" .. j .. kind) then return end
+    for _, key in ipairs(keys) do
+        local field = kind .. "." .. key
+        ui.prop(labelOf(key))
+        local n = ui.number("kito_" .. j .. field, "kitom_" .. j .. field, "kitop_" .. j .. field, kits.valueOf(kid, field), 0.0, 1.0, kits.defaultOf(kid, field), 0.05)
+        if n then placeUi.save(kits.set(kid, field, n)) end
+    end
+    ui.endProps()
+end
+
+function placeUi.drawKitTags(kid, j)
+    local k = kits.kitOf(kid)
+    for _, g in ipairs({{field = "type", list = kits.types(), none = "no kind"}}) do
+        local opts = {{key = "", label = lookup(g.none)}}
+        for _, t in ipairs(g.list) do opts[#opts + 1] = {key = t.key, label = lookup(t.label)} end
+        local v = ui.segment("kittag_" .. j .. g.field, opts, k[g.field] or "", nil, nil, nil)
+        if v then placeUi.save(kits.set(kid, g.field, v ~= "" and v or nil)) end
+    end
+end
+
+function placeUi.drawKit(kid, j)
+    local k = kits.kitOf(kid)
+    if k.custom then placeUi.drawKitTags(kid, j) end
+    if not kits.usable(k) then text("not ready: it needs a wall texture and a window, a door or a garage door", ui.orange) end
+    placeUi.drawKitNumbers(kid, j)
+    for _, f in ipairs(placeUi.kitLists) do placeUi.drawKitList(kid, f, j) end
+    local frames = {{key = "0", label = "no frame"}}
+    for _, st in ipairs(modules.frames()) do frames[#frames + 1] = {key = st.key, label = st.label} end
+    local forms = {{key = "", label = windowUi.formLabels.ring}}
+    for _, key in ipairs({"sill", "lintel", "quoins", "keystone"}) do forms[#forms + 1] = {key = key, label = windowUi.formLabels[key]} end
+    placeUi.drawKitChoice(kid, "frames", "frame", frames, j)
+    placeUi.drawKitChoice(kid, "forms", "frame shape", forms, j)
+    placeUi.drawKitChoice(kid, "roofs", "roof", placeUi.kitRoofs, j)
+    for _, c in ipairs(placeUi.kitColors) do placeUi.drawKitColors(kid, j, c.key, c.label) end
+    text("chance of each, per building", ui.grey)
+    placeUi.drawKitOdds(kid, j, "chance", kits.chanceKeys, function(key) return lookup(placeUi.kitChances[key]) end)
+    text("chance of each extra, per building", ui.grey)
+    placeUi.drawKitOdds(kid, j, "extras", kits.extraKeys, function(key) return lookup(placeUi.kitExtras[key] or buildingUi.labelOf(key) or key) end)
+end
+
+function placeUi.kitWhyOff(k)
+    if k.type and placeUi.tagLabel(kits.types(), k.type) and not kits.flagOn("types", k.type) then return "its kind is off" end
+    return nil
+end
+
+function placeUi.drawKitTable()
+    local K   = placeUi.kit
+    local hit = nil
+    if not ui.beginTable("kitlist", {0.07, 0.07, 0.63, 0.07, 0.08, 0.08}) then return nil end
+    for j, kid in ipairs(kits.list()) do
+        local k     = kits.kitOf(kid)
+        local open  = K.open[kid] == true
+        local why   = placeUi.kitWhyOff(k)
+        local mine  = kits.kitOn(kid)
+        local ok    = kits.usable(k)
+        local on    = mine and not why and ok
+        local ptr   = imgui.BoolPtr(on)
+        local state = (not ok and "not ready: it needs a wall texture and a window, a door or a garage door") or (why and tr("off: %s", lookup(why)))
+                      or (mine and "in the generator - click to take it out" or "out of the generator - click to put it in")
+        local grey  = (why or not ok) and ui.grey or nil
+        ui.cells({function()
+            if grey then imgui.PushStyleColor2(imgui.Col_CheckMark, grey) end
+            if ui.markItem("kiton_" .. j, "", ptr).draw() then hit = {"on", kid, j, not mine} end
+            if grey then imgui.PopStyleColor() end
+            imgui.SetItemTooltip(rtl(lookup(state)))
+        end, function()
+            if ui.smallIcon("kitarrow_" .. j, open and iconOf.opened or iconOf.closed, open and "v" or ">", nil, 18, nil, lookup(open and "close" or "open the style")) then
+                hit = {"open", kid, j}
+            end
+        end, function()
+            local it = ui.btnItem(placeUi.kitLabel(kid), "kitopen_" .. j, open and ui.pick or ui.off, on and ui.white or ui.grey, availWidth())
+            if it.draw() then hit = {"open", kid, j} end
+            imgui.SetItemTooltip(rtl(lookup(state)))
+        end, function()
+            if k.type then
+                local t = placeUi.tagLabel(kits.types(), k.type) or k.type
+                ui.smallIcon("kittype_" .. j, placeUi.typeIcon(k.type), t, kits.flagOn("types", k.type) and ui.white or ui.grey, 18, nil, t)
+            end
+        end, function()
+            if not k.custom and kits.edited(kid) then
+                if ui.smallIcon("kitreset_" .. j, iconOf.restore, lookup("default"), nil, 18, nil, lookup("back to the default style")) then hit = {"reset", kid, j} end
+            elseif k.custom then
+                if ui.smallIcon("kitdel_" .. j, iconOf.remove, lookup("delete"), nil, 18, nil, lookup("delete this style")) then hit = {"del", kid, j} end
+            end
+        end, function()
+            if ui.smallIcon("kitcopy_" .. j, iconOf.copy, lookup("copy"), nil, 18, nil, lookup("a new style copied from this one")) then hit = {"copy", kid, j} end
+        end})
+    end
+    imgui.EndTable()
+    return hit
+end
+
+function placeUi.drawKits()
+    local hit = ui.row(placeUi.flagItems("kitflag_"))
+    placeUi.flagHit(hit, "kitflag_")
+    local K = placeUi.kit
+    local h = placeUi.drawKitTable()
+    if h then
+        local what, kid = h[1], h[2]
+        local k         = kits.kitOf(kid)
+        if what == "on" then
+            local why = placeUi.kitWhyOff(k)
+            if why then
+                statusText = tr("%s: off, %s - switch it on above", placeUi.kitLabel(kid), lookup(why))
+            elseif not kits.usable(k) then
+                statusText = lookup("not ready: it needs a wall texture and a window, a door or a garage door")
+            else
+                placeUi.save(kits.setKitOn(kid, h[4]))
+            end
+        elseif what == "open" then
+            K.open[kid] = (not K.open[kid]) or nil
+        elseif what == "reset" then
+            if placeUi.save(kits.reset(kid)) then statusText = tr("%s: %s", placeUi.kitLabel(kid), lookup("default")) end
+        elseif what == "copy" then
+            local nid = kits.copyKit(kid, tr("%s (mine)", placeUi.kitLabel(kid)))
+            if placeUi.save(nid ~= nil) then
+                K.open[nid] = true
+                statusText  = tr("style %s added", kits.kitOf(nid).label)
+            end
+        elseif what == "del" then
+            if placeUi.save(kits.removeKit(kid)) then statusText = tr("style %s deleted", k.label) end
+        end
+    end
+    for j, kid in ipairs(kits.list()) do
+        if K.open[kid] and kits.kitOf(kid) then
+            ui.heading(placeUi.kitLabel(kid))
+            imgui.Indent()
+            placeUi.drawKit(kid, j)
+            imgui.Unindent()
+            imgui.Separator()
+        end
+    end
+    K.buf      = K.buf or imgui.ArrayChar(64)
+    local name = {w = consts.dimFieldW * 2, draw = function()
+        imgui.PushItemWidth(consts.dimFieldW * 2)
+        imgui.InputText("##kitname", K.buf, 64)
+        imgui.PopItemWidth()
+    end}
+    if ui.row({ui.act("kitnew", iconOf.newStyle, "a new style from nothing"), name}) then
+        local label = bufRead(K.buf):gsub("^%s+", ""):gsub("%s+$", "")
+        if label == "" then label = tr("my style %d", #kits.list() + 1) end
+        local nid = kits.newKit(label)
+        if placeUi.save(nid ~= nil) then
+            bufWrite(K.buf, "")
+            K.open[nid] = true
+            statusText  = tr("style %s added", label)
+        end
+    end
+    text("the generator draws from the styles that are on, and from the saved buildings marked for it", ui.grey)
+end
+
 function placeUi.draw()
     placeUi.drawTop()
+    if section("generator styles", true) then placeUi.drawKits() end
     if section("saved buildings", true) then buildingUi.drawSaved(building.saved(), buildingUi.current) end
     if section("along roads", true) then
         local o = placeUi.opts()
@@ -7657,13 +9866,121 @@ end
 -- WINDOW
 -- =============================================================================
 
+local buildUi = {key = nil, run = nil, timer = nil, marks = {}, span = 5.0, clock = hptimer(), stepEnd = nil, gap = nil}
+
 local function runUpdate(full)
+    if exporter.progress() then return end
     local ids    = findUnskinned("MeshRoad")
     local decals = findUnskinned("DecalRoad")
     for i = 1, #decals do ids[#ids + 1] = decals[i] end
-    local status, ok = exporter.update(ids, full)
+    hideTree()
+    buildUi.run = {}
+    exporter.start(ids, full)
+    buildUi.first = true
+end
+
+
+local function paced(base)
+    local now   = buildUi.clock:stop()
+    local gap   = buildUi.stepEnd and (now - buildUi.stepEnd) / 1000 or 0.0
+    buildUi.gap = buildUi.gap and buildUi.gap * 0.7 + gap * 0.3 or gap
+    return math.min(consts.stepMax, math.max(base, buildUi.gap * consts.stepShare))
+end
+
+local function stepWalks(budget)
+    local A = tabUi.along
+    if not A.lib.progress() then return end
+    local first                  = A.first and consts.busyAfter
+    A.first                      = nil
+    local fin, made, roads, more = A.lib.step(budget or first or paced(A.lib.budget))
+    buildUi.stepEnd              = buildUi.clock:stop()
+    if not fin then return end
+    buildUi.stepEnd, buildUi.gap = nil, nil
+    showTree()
+    if made and #made > 0 then
+        if not A.city then editor.selectObjects(made) end
+        tabUi.pin("sidewalks", made)
+        dirty()
+    end
+    statusText = made and tr("%d sidewalks along %d roads", #made, roads) or lookup("no sidewalks made")
+    if made and more > 0 then statusText = statusText .. ", " .. tr("%d nearby roads made again with them", more) end
+end
+
+local function stepUpdate(budget)
+    local first                       = buildUi.first and consts.busyAfter
+    buildUi.first                     = nil
+    local run, fin, status, ok, shown = pcall(exporter.step, budget or first or paced(exporter.budget))
+    buildUi.stepEnd                   = buildUi.clock:stop()
+    if run and not fin then return end
+    buildUi.stepEnd, buildUi.gap      = nil, nil
+    showTree()
+    if not run then error(fin, 0) end
     statusText       = status or ""
-    if ok then preview.clearPreview(true) end
+    buildingUi.poses = {}
+    if not ok then return end
+    preview.clearPreview(true)
+    local open = {}
+    for _, fid in ipairs(buildingUi.current and building.group(buildingUi.current) or {}) do open[fid] = true end
+    local pack = {}
+    for _, id in ipairs(shown) do if not open[id] then pack[#pack + 1] = id end end
+    building.pack(pack)
+    setHidden(shown, true)
+    srcCache = {key = nil}
+end
+
+local function centered(s, col)
+    local v = visual(s)
+    imgui.SetCursorPosX(imgui.GetCursorPosX() + math.max(0, (availWidth() - imgui.CalcTextSize(v).x) / 2))
+    imgui.TextColored(col, v)
+end
+
+local function busyPanel(key, title, k, n, col, pct)
+    if buildUi.key ~= key then buildUi.key, buildUi.timer, buildUi.marks = key, hptimer(), {} end
+    local now = buildUi.timer:stop() / 1000
+    local m   = buildUi.marks
+    if #m == 0 or m[#m].k ~= k then m[#m + 1] = {t = now, k = k} end
+    while #m > 2 and now - m[2].t > buildUi.span do table.remove(m, 1) end
+    local rate = (now - m[1].t > 0.5) and (k - m[1].k) / (now - m[1].t) or 0
+    local line = imgui.GetTextLineHeightWithSpacing()
+    local room = imgui.GetContentRegionAvail().y - 5 * line - imgui.GetFrameHeight()
+    imgui.SetCursorPosY(imgui.GetCursorPosY() + math.max(0, room / 2))
+    centered(lookup(title), col)
+    local count    = pct and string.format("%d%%", math.floor(k)) or string.format("%d / %d", k, n)
+    centered(string.format("%s   %d:%02d", count, math.floor(now / 60), math.floor(now % 60)), ui.grey)
+    local rateText = string.format(pct and "%.1f%%/s" or "%.1f/s", rate)
+    local w        = availWidth() * 0.7
+    imgui.SetCursorPosX(imgui.GetCursorPosX() + math.max(0, (availWidth() - w - imgui.CalcTextSize(rateText).x - imgui.GetStyle().ItemSpacing.x) / 2))
+    imgui.PushStyleColor2(imgui.Col_PlotHistogram, col)
+    imgui.ProgressBar(n > 0 and k / n or 0, imgui.ImVec2(w, 0))
+    imgui.PopStyleColor()
+    imgui.SameLine()
+    imgui.TextUnformatted(rateText)
+    imgui.Dummy(imgui.ImVec2(1, line / 2))
+    centered(lookup("the editor responds slowly while it builds"), ui.grey)
+end
+
+local function drawBuild()
+    local k, n, phase = exporter.progress()
+    if k then
+        busyPanel(buildUi.run, (phase == 2) and "placing the buildings" or "building the areas", (n > 0) and 100 * k / n or 0, 100, ui.green, true)
+        return true
+    end
+    k, n = tabUi.along.lib.progress()
+    if k then
+        busyPanel(tabUi.along, "tracing the sidewalks", k, n, ui.orange)
+        return true
+    end
+    local j, sp = placeUi.job, placeUi.spawn
+    if sp then
+        busyPanel(sp, "placing the buildings", sp.k, #sp.list, ui.orange)
+    elseif j and not j.ready then
+        busyPanel(j, "finding room for the buildings", j.plan.k, j.plan.total, ui.orange)
+    else
+        return false
+    end
+    imgui.Dummy(imgui.ImVec2(1, imgui.GetTextLineHeightWithSpacing() / 2))
+    if ui.row({ui.act("bldgenstop", iconOf.stop, "stop")}) then placeUi.cancel() end
+    return true
 end
 
 local function toolbarSlots()
@@ -7773,7 +10090,7 @@ end
 function tabUi.endsKey(ids)
     local parts = {}
     for _, id in ipairs(ids) do
-        local o = scenetree.findObjectById(id)
+        local o = live(id)
         local n = o and o:getNodeCount() or 0
         if n > 0 then
             local a, b = o:getNodePosition(0), o:getNodePosition(n - 1)
@@ -7819,7 +10136,7 @@ function tabUi.membersOf(name)
     local hit = tabUi.objCache[name]
     if hit then return hit end
     local all      = findUnskinned("MeshRoad")
-    local ids      = exporter.sourcesOfCells(all, {[name:sub(#geometry.mr.daePrefix + 1)] = true})
+    local ids      = exporter.sourcesOfCells(all, {[geometry.mr.cellOfName(name)] = true})
     tabUi.objCache = {[name] = ids}
     return ids
 end
@@ -7852,15 +10169,15 @@ function tabUi.walls(fresh)
         local ids  = p.srcIds or {p.id}
         local name = objName(ids[1])
         name       = (name ~= "") and name or tostring(ids[1])
-        local o    = {value = p.id, ids = ids, chain = p.chain, group = lookup("walls"),
+        local o    = {value = p.id, ids = ids, chain = p.chain, group = lookup("walls"), tags = {p.chain and "walls of several MeshRoads" or "single MeshRoads"},
                       label = (#ids > 1) and tr("%s - %d MeshRoads", name, #ids) or name}
         opts[#opts + 1] = o
         byValue[p.id]   = o
     end
     local pre, ra = geometry.mr.daePrefix, consts.raPrefix
     for _, nm in ipairs(scenetree.findClassObjects("TSStatic") or {}) do
-        local own = nm:sub(1, #pre) == pre and not nm:find("^[bc]", #pre + 1)
-        if own or nm:sub(1, #ra) == ra then opts[#opts + 1] = {value = nm, label = nm, group = lookup("objects")} end
+        local own = nm:startswith(pre) and not nm:find("^[bc]", #pre + 1)
+        if own or nm:startswith(ra) then opts[#opts + 1] = {value = nm, label = nm, group = lookup("objects"), tags = {"objects"}} end
     end
     L              = {opts = opts, byValue = byValue}
     tabUi.wallList = L
@@ -7886,7 +10203,6 @@ function tabUi.drawWallPicker(picked)
     if o then
         local obj = o.chain and scenetree.findObject(geometry.mr.daePrefix .. geometry.mr.chainCell(o.chain))
         editor.selectObjects(obj and {obj:getID()} or o.ids)
-        tabUi.wallObj = obj and obj:getID() or nil
         buildingUi.showRoads(o.ids)
         statusText = tr("%s shown", o.label)
         return
@@ -7911,7 +10227,7 @@ function tabUi.drawShape()
     end
     local opts = {}
     for _, k in ipairs(sh.order) do opts[#opts + 1] = {key = k, label = tabUi.shapeLabels[k], icon = iconOf.shape[k]} end
-    local kind = ui.cycle("shapekind", "shape", opts, o.kind)
+    local kind = ui.cycle("shapekind", "shape", opts, o.kind, nil, sh.defaults.kind)
     if kind then o.kind = kind end
     if ui.beginProps("shapeprops") then
         local keys = {}
@@ -7920,8 +10236,9 @@ function tabUi.drawShape()
         for _, key in ipairs(keys) do
             ui.prop(lookup(tabUi.shapeFields[key]))
             local lim = sh.limits[key]
-            local v   = ui.number("shape" .. key, "shape" .. key .. "_dec", "shape" .. key .. "_inc", o[key], lim[1], lim[2], sh.defaults[key])
-            if v then o[key] = (key == "sides") and math.floor(v + 0.5) or v end
+            local v   = ui.number("shape" .. key, "shape" .. key .. "_dec", "shape" .. key .. "_inc", o[key], lim[1], lim[2], sh.defaults[key],
+                                  ({sides = 1, arc = 5, turn = 5})[key])
+            if v then o[key] = (key == "sides") and round(v) or v end
         end
         ui.endProps()
     end
@@ -7935,44 +10252,115 @@ function tabUi.drawShape()
     tip("a shape with corners is made of one MeshRoad per side, joined end to end into one wall with sharp corners")
 end
 
+function ui.peek(ids)
+    local hid = {}
+    for _, id in ipairs(ids) do
+        local o = live(id)
+        if o and o.hidden == true then
+            o.hidden      = false
+            hid[#hid + 1] = id
+        end
+    end
+    return hid
+end
+
+function ui.unpeek()
+    local p = ui.keep
+    if not (p and p.hid) then return end
+    for _, id in ipairs(p.hid) do
+        local o = live(id)
+        if o then o.hidden = true end
+    end
+    p.hid = nil
+end
+
 function tabUi.keepPick()
-    local sel      = getSelection()
+    local sel      = preview.selectedIds()
     local src, cls = preview.pickSources(sel)
     if src then
-        enterEditMode((cls == "MeshRoad" and "meshRoadEditMode") or (cls == "DecalRoad" and "roadEditMode") or nil)
-        ui.keep = {ids = src, frames = 10}
+        local key = (cls == "MeshRoad" and "meshes") or (cls == "DecalRoad" and "sidewalks") or nil
+        if key and tabUi.active == key then
+            tabUi.pin(key, src)
+            tabUi.openNodes(key, src)
+        else
+            enterEditMode((cls == "MeshRoad" and "meshRoadEditMode") or (cls == "DecalRoad" and "roadEditMode") or nil)
+            ui.keep = {ids = src, frames = 10}
+        end
     end
     local p = ui.keep
     if p then
-        sel        = getSelection()
+        sel        = preview.selectedIds()
         local same = #sel == #p.ids
         for i = 1, #p.ids do
             if sel[i] ~= p.ids[i] then same = false end
         end
         if not same then editor.selectObjects(p.ids) end
         p.frames = p.frames - 1
-        if p.peek and p.frames <= 8 then
-            for _, id in ipairs(p.ids) do preview.peekSource(id, false) end
-            p.peek = nil
-        end
+        if p.frames <= 8 then ui.unpeek() end
         if p.frames <= 0 then ui.keep = nil end
+    end
+    tabUi.nodesFrame()
+end
+
+function tabUi.openNodes(key, ids)
+    local mode = ui.stick[key].mode
+    ui.unpeek()
+    local hid = ui.peek(ids)
+    enterEditMode(mode)
+    ui.keep = {ids = ids, frames = 10, hid = hid}
+    editor.selectObjects(ids)
+    local set = {}
+    for _, id in ipairs(ids) do set[id] = true end
+    tabUi.nodes = {key = key, mode = mode, ids = set}
+end
+
+function tabUi.nodesFrame()
+    local n = tabUi.nodes
+    if not n then return end
+    if editor.editMode == nil or editor.editMode ~= editor.editModes[n.mode] then
+        tabUi.nodes = nil
+        return
+    end
+    if ui.keep then return end
+    local sel = preview.selectedIds()
+    if #sel == 0 then tabUi.nodes = nil end
+    for _, id in ipairs(sel) do
+        if not n.ids[id] then
+            tabUi.nodes = nil
+            return
+        end
     end
 end
 
 function tabUi.watch()
-    local sel  = getSelection()
+    local sel  = preview.selectedIds()
     local root = (#sel == 1) and buildingUi.staticOf(sel[1]) or nil
-    if root and sel[1] ~= buildingUi.picked then
-        tabUi.active = "buildings"
-        local cur    = buildingUi.current and building.homeOf(buildingUi.current)
+    if root and sel[1] ~= buildingUi.picked and tabUi.active == "buildings" then
+        local cur = buildingUi.current and building.homeOf(buildingUi.current)
         if cur ~= root then buildingUi.current, buildingUi.sel = root, {} end
     end
     buildingUi.picked = root and sel[1] or nil
 
     local pre  = tabUi.wallPrefix()
-    local wobj = (#sel == 1 and classOf(sel[1]) == "TSStatic" and objName(sel[1]):sub(1, #pre) == pre) and sel[1] or nil
-    if wobj and wobj ~= tabUi.wallObj then tabUi.active = "meshes" end
-    tabUi.wallObj = wobj
+    local wobj = (#sel == 1 and classOf(sel[1]) == "TSStatic" and objName(sel[1]):startswith(pre)) and sel[1] or nil
+
+    local now = table.concat(sel, ",")
+    for key, st in pairs(ui.stick) do
+        if st.view and st.view ~= now then
+            st.view    = now
+            local mine = {}
+            for _, id in ipairs(tabUi.kept(key)) do mine[id] = true end
+            for _, id in ipairs(sel) do
+                local c   = classOf(id)
+                local own = tabUi.active == key and (c == st.cls or (key == "meshes" and id == wobj))
+                if not mine[id] and not own and not preview.pickSources({id}) and c ~= "TerrainBlock" then
+                    st.view = nil
+                    if preview.renderedCount() > 0 then preview.clearPreview() end
+                    break
+                end
+            end
+        end
+    end
 
     local v = buildingUi.view
     if not v or table.concat(sel, ",") == v.sel then return end
@@ -7989,7 +10377,7 @@ function tabUi.watch()
 end
 
 function tabUi.selectionInfo()
-    local ids               = getSelection()
+    local ids               = preview.selectedIds()
     local decalIds, meshIds = {}, {}
     for i = 1, #ids do
         local cls = classOf(ids[i])
@@ -8013,9 +10401,478 @@ function tabUi.drawOver(ids)
     local key = nil
     if state ~= "mixed" then key = (cur == "on" or cur == "surface") and cur or "ground" end
     text("sidewalk height", ui.grey)
-    local hit = ui.segment("decalover", opts, key)
+    local hit = ui.segment("decalover", opts, key, nil, nil, "ground")
     if state == "mixed" then text("only on part of what is marked. a choice sets it for all of it", ui.orange) end
     if hit and hit ~= key then applyValue(fieldOf.over, hit == "ground" and "" or hit, ids) end
+end
+
+ui.viewText = {sidewalks = {"the DecalRoads", "the sidewalk"}, meshes = {"the MeshRoads", "the walls"}, buildings = {"the building's MeshRoads", "the building"}}
+
+function ui.viewEntries(key, pre, srcs, meshes, pf, render)
+    local cur         = ui.viewOf(srcs, meshes, pf)
+    local bones, body = cur == "both" or cur == "bones", cur == "both" or cur == "body"
+    local words       = ui.viewText[key]
+    local function entry(id, icon, on, label, run)
+        local tp = tr(on and "%s: shown - click to hide" or "%s: hidden - click to show", lookup(label))
+        return {id = pre .. id, icon = icon, label = label, tint = on and getFlagCols().on or ui.grey, tip = tp, tipDone = true, run = run}
+    end
+    local function bonesTo(show)
+        local ids = show and building.unpack(srcs) or srcs
+        for _, f in ipairs(ids) do
+            local o = live(f)
+            if o then o.hidden = not show end
+        end
+        srcCache.key = nil
+    end
+    return {entry("bones", iconOf.showBones, bones, words[1], function()
+                bonesTo(not bones)
+                statusText = tr(bones and "hidden: %s" or "shown: %s", lookup(words[1]))
+            end),
+            entry("body", iconOf.bodyOf[key], body, words[2], function()
+                if body then
+                    ui.setView(srcs, meshes, pf, bones and "bones" or "none")
+                    statusText = tr("hidden: %s", lookup(words[2]))
+                    return
+                end
+                statusText = render() or tr("shown: %s", lookup(words[2]))
+                for _, m in ipairs(preview.meshList(srcs)) do m.hidden = false end
+                bonesTo(bones)
+            end)}
+end
+
+tabUi.keptText = {
+    sidewalks = {render = "render the sidewalk", renderTip = "renders the last chosen sidewalk again with auto refresh and opens its nodes, also when it is no longer selected",
+                 nodes = "edit the nodes", nodesTip = "selects the sidewalk's DecalRoads and opens their nodes in the Decal Road Editor, right on the road",
+                 pick = "choose a sidewalk in the world", pickTip = "choose a sidewalk in the world: a click on a sidewalk renders it and opens its nodes",
+                 pickOn = "choose a sidewalk in the world: on - the sidewalk under the mouse is outlined, a click chooses it. click or Esc to stop"},
+    meshes    = {render = "render the MeshRoads", renderTip = "renders the last chosen MeshRoads again with auto refresh and opens their nodes, also when they are no longer selected",
+                 nodes = "edit the nodes", nodesTip = "selects the MeshRoads and opens their nodes in the Mesh Road Editor, right on the road",
+                 pick = "choose a wall in the world", pickTip = "choose a wall in the world: a click on a wall renders it and opens its nodes",
+                 pickOn = "choose a wall in the world: on - the wall under the mouse is outlined, a click chooses it. click or Esc to stop"},
+}
+tabUi.nodesOn = "the nodes are open until a click on something else or another tool. click to open them again"
+
+function tabUi.walksOf(ids)
+    local out = {}
+    for _, id in ipairs(ids) do
+        local obj = live(id)
+        if obj and obj:getClassName() == "DecalRoad" and common.objField(obj, "material") == consts.markerMaterial then out[#out + 1] = id end
+    end
+    return out
+end
+
+function tabUi.kept(key)
+    local st, out = ui.stick[key], {}
+    for _, id in ipairs(st.ids or {}) do
+        if classOf(id) == st.cls then out[#out + 1] = id end
+    end
+    return (key == "sidewalks") and tabUi.walksOf(out) or out
+end
+
+function tabUi.pin(key, ids)
+    local st = ui.stick[key]
+    if table.concat(ids, ",") == table.concat(st.ids or {}, ",") then return end
+    st.ids = {}
+    for i, id in ipairs(ids) do st.ids[i] = id end
+end
+
+function tabUi.showKept(key)
+    local ids = tabUi.kept(key)
+    if #ids == 0 then return nil end
+    local status    = buildingUi.showRoads(ids)
+    buildingUi.view = nil
+    for _, st in pairs(ui.stick) do st.view = nil end
+    ui.stick[key].view = table.concat(preview.selectedIds(), ",")
+    return status
+end
+
+function tabUi.editKept(key)
+    local ids = tabUi.kept(key)
+    if #ids == 0 then return end
+    tabUi.openNodes(key, ids)
+    statusText = tr("the nodes of %d roads are open", #ids)
+end
+
+function tabUi.renderKept(key)
+    local ids = tabUi.kept(key)
+    if #ids == 0 then return end
+    statusText = tabUi.showKept(key) or ""
+    tabUi.openNodes(key, ids)
+end
+
+function tabUi.drawKept(key, ids)
+    local st, words = ui.stick[key], tabUi.keptText[key]
+    local pre       = st.pre
+    local open      = tabUi.nodes ~= nil and tabUi.nodes.key == key
+    local picking   = tabUi.roadPicking(key)
+    local meshes    = preview.meshList(ids)
+    local green     = getFlagCols().on
+    local items     = {{id = pre .. "render", icon = iconOf.renderAgain, label = words.render, tint = (#meshes > 0 and preview.isLive()) and green or nil, tip = words.renderTip,
+                        run = function() tabUi.renderKept(key) end},
+                       {id = pre .. "pickworld", icon = iconOf.pickOf[key], label = words.pick, tint = picking and green or nil,
+                        tip = picking and words.pickOn or words.pickTip, run = function() tabUi.roadPickMode(key, not picking) end},
+                       {id = pre .. "nodes", icon = iconOf.editNodes, label = words.nodes, tint = open and green or nil,
+                        tip = open and tabUi.nodesOn or words.nodesTip, run = function() tabUi.editKept(key) end}}
+    for _, e in ipairs(ui.viewEntries(key, pre, ids, meshes, nil, function() return tabUi.showKept(key) end)) do items[#items + 1] = e end
+    ui.offer(key, items)
+end
+
+tabUi.roadPick = nil
+
+function tabUi.roadPicking(key)
+    local P = tabUi.roadPick
+    return P ~= nil and P.key == key and editor.editModes.mageRoadPick ~= nil and editor.editMode == editor.editModes.mageRoadPick
+end
+
+function tabUi.roadPickMode(key, on)
+    if on then
+        tabUi.roadPick = {key = key, list = tabUi.pickList(key)}
+        editor.selectEditMode(editor.editModes.mageRoadPick)
+    elseif tabUi.roadPick then
+        tabUi.roadPick = nil
+        editor.selectEditMode(editor.editModes.objectSelect)
+    end
+end
+
+function ui.pathOf(id)
+    local o = live(id)
+    if not o then return nil end
+    local pts, ws, half = {}, {}, 0.0
+    for i = 0, o:getNodeCount() - 1 do
+        local q    = o:getNodePosition(i)
+        pts[i + 1] = vec3(q.x, q.y, q.z)
+        ws[i + 1]  = o:getNodeWidth(i)
+        half       = math.max(half, ws[i + 1] / 2.0)
+    end
+    return {pts = pts, ws = ws, half = half}
+end
+
+function tabUi.pickList(key)
+    local L   = (key == "sidewalks") and tabUi.sidewalks(true) or tabUi.walls(true)
+    local out = {}
+    for _, o in ipairs(L.opts) do
+        if o.ids then
+            local roads = {}
+            for _, id in ipairs(o.ids) do
+                local r = ui.pathOf(id)
+                if r and #r.pts >= 2 then
+                    r.id              = id
+                    roads[#roads + 1] = r
+                end
+            end
+            if #roads > 0 then out[#out + 1] = {ids = o.ids, label = o.label, roads = roads} end
+        end
+    end
+    return out
+end
+
+tabUi.pickMargin = 1.0
+tabUi.lists      = {}
+tabUi.listLife   = 2.0
+
+function tabUi.listOf(key)
+    local e = tabUi.lists[key]
+    if not e or os.clock() - e.at > tabUi.listLife then
+        e                = {at = os.clock(), list = tabUi.pickList(key)}
+        tabUi.lists[key] = e
+    end
+    return e.list
+end
+
+function tabUi.unitAt(list, q)
+    local best, hit, road = math.huge, nil, nil
+    for _, u in ipairs(list) do
+        for _, r in ipairs(u.roads) do
+            local _, d = tabUi.drops.project(r.pts, q)
+            local over = d - r.half
+            if over <= tabUi.pickMargin and over < best then best, hit, road = over, u, r end
+        end
+    end
+    return hit, road
+end
+
+function tabUi.drawUnit(u, col)
+    for _, r in ipairs(u.roads) do
+        local n           = #r.pts
+        local left, right = {}, {}
+        for i = 1, n do
+            local a, b   = r.pts[math.max(1, i - 1)], r.pts[math.min(n, i + 1)]
+            local dx, dy = b.x - a.x, b.y - a.y
+            local l      = math.max(1e-6, math.sqrt(dx * dx + dy * dy))
+            local h      = r.ws[i] / 2.0
+            local p      = r.pts[i]
+            left[i]      = vec3(p.x - dy / l * h, p.y + dx / l * h, p.z + 0.1)
+            right[i]     = vec3(p.x + dy / l * h, p.y - dx / l * h, p.z + 0.1)
+        end
+        for i = 1, n - 1 do
+            debugDrawer:drawLine(left[i], left[i + 1], col)
+            debugDrawer:drawLine(right[i], right[i + 1], col)
+        end
+        debugDrawer:drawLine(left[1], right[1], col)
+        debugDrawer:drawLine(left[n], right[n], col)
+    end
+end
+
+function tabUi.roadPickUpdate()
+    local P = tabUi.roadPick
+    if not P then return end
+    if imgui.IsKeyPressed(imgui.GetKeyIndex(imgui.Key_Escape)) then
+        tabUi.roadPickMode(P.key, false)
+        return
+    end
+    if not editor.isViewportHovered() or editor.isAxisGizmoHovered() then return end
+    local ray = getCameraMouseRay()
+    local d   = ray and castRayStatic(ray.pos, ray.dir, placeUi.far)
+    if not (d and d < placeUi.far) then return end
+    local u = tabUi.unitAt(P.list, ray.pos + ray.dir * d)
+    if not u then return end
+    tabUi.drawUnit(u, ColorF(1.0, 0.6, 0.1, 1.0))
+    if not imgui.IsMouseClicked(0) then return end
+    tabUi.roadPick = nil
+    tabUi.pin(P.key, u.ids)
+    statusText = tabUi.showKept(P.key) or tr("%s shown", u.label)
+    tabUi.openNodes(P.key, u.ids)
+end
+
+buildingUi.boxLife = 1.0
+
+function buildingUi.boxes()
+    local c = buildingUi.boxCache
+    if c and os.clock() - c.at < buildingUi.boxLife then return c.list end
+    local list = {}
+    for _, b in ipairs(building.buildings()) do
+        local lo, hi, wide = vec3(math.huge, math.huge, math.huge), vec3(-math.huge, -math.huge, -math.huge), 0.0
+        for _, fid in ipairs(building.group(b.id)) do
+            local o = store.find(fid)
+            for i = 0, (o and o:getNodeCount() or 0) - 1 do
+                local p, h = o:getNodePosition(i), o:getNodeWidth(i) / 2.0
+                lo         = vec3(math.min(lo.x, p.x - h), math.min(lo.y, p.y - h), math.min(lo.z, p.z - o:getNodeDepth(i)))
+                hi         = vec3(math.max(hi.x, p.x + h), math.max(hi.y, p.y + h), math.max(hi.z, p.z))
+                wide       = math.max(wide, h)
+            end
+        end
+        if lo.x < math.huge then list[#list + 1] = {id = b.id, lo = lo, hi = hi + vec3(0, 0, wide * 1.2)} end
+    end
+    buildingUi.boxCache = {at = os.clock(), list = list}
+    return list
+end
+
+buildingUi.rootPad = 0.5
+
+function buildingUi.rootAt(q)
+    local pad         = buildingUi.rootPad
+    local best, bestD = nil, math.huge
+    for _, b in ipairs(buildingUi.boxes()) do
+        local lo, hi = b.lo - vec3(pad, pad, pad), b.hi + vec3(pad, pad, pad)
+        if q.x >= lo.x and q.y >= lo.y and q.z >= lo.z and q.x <= hi.x and q.y <= hi.y and q.z <= hi.z then
+            for _, fid in ipairs(building.group(b.id)) do
+                local _, _, _, poly = building.faceLines(fid)
+                local d             = poly and (common.inPoly(poly, q) and 0.0 or common.polyDist(poly, q)) or math.huge
+                if d <= pad and d < bestD then best, bestD = b, d end
+            end
+        end
+    end
+    return best
+end
+
+function buildingUi.drawOutline(root, col)
+    for _, fid in ipairs(building.group(root)) do
+        local _, lo, hi, poly = building.faceLines(fid)
+        for i = 1, #(poly or {}) do
+            local p, q = poly[i], poly[i % #poly + 1]
+            debugDrawer:drawLine(vec3(p.x, p.y, lo), vec3(q.x, q.y, lo), col)
+            debugDrawer:drawLine(vec3(p.x, p.y, hi), vec3(q.x, q.y, hi), col)
+            debugDrawer:drawLine(vec3(p.x, p.y, lo), vec3(p.x, p.y, hi), col)
+        end
+    end
+end
+
+function tabUi.chooseUpdate()
+    if imgui.IsKeyPressed(imgui.GetKeyIndex(imgui.Key_Escape)) then
+        editor.selectEditMode(editor.editModes.objectSelect)
+        return
+    end
+    buildingUi.drawWinBoxes()
+    if not editor.isViewportHovered() or editor.isAxisGizmoHovered() then return end
+    local ray = getCameraMouseRay()
+    if not ray then return end
+    local d     = castRayStatic(ray.pos, ray.dir, placeUi.far)
+    local hit   = buildingUi.current and buildingUi.pickHit(ray)
+    local click = imgui.IsMouseClicked(0)
+    local col   = ColorF(1.0, 0.6, 0.1, 1.0)
+    if hit and (hit.p - ray.pos):length() <= d + 0.5 then
+        buildingUi.drawHit(hit, col)
+        if click then
+            tabUi.active = "buildings"
+            buildingUi.pickApply(hit, buildingUi.adding())
+        end
+        return
+    end
+    if d >= placeUi.far then return end
+    local q = ray.pos + ray.dir * d
+    local b = buildingUi.rootAt(q)
+    if b then
+        buildingUi.drawOutline(b.id, col)
+        if not click then return end
+        tabUi.active = "buildings"
+        local home   = buildingUi.current and building.homeOf(buildingUi.current)
+        if home == b.id and not buildingUi.anyMesh() then
+            statusText = buildingUi.show(b.id) or ""
+        elseif home ~= b.id then
+            buildingUi.pin(b.id)
+        end
+        local h = buildingUi.pickHit(ray)
+        if h then buildingUi.pickApply(h, false) else statusText = "building chosen - click on it to choose in it" end
+        return
+    end
+    for _, key in ipairs({"sidewalks", "meshes"}) do
+        local u = tabUi.unitAt(tabUi.listOf(key), q)
+        if u then
+            tabUi.drawUnit(u, col)
+            if click then
+                tabUi.active = key
+                tabUi.pin(key, u.ids)
+                statusText = tabUi.showKept(key) or tr("%s shown", u.label)
+            end
+            return
+        end
+    end
+end
+
+function tabUi.fresh(key)
+    return tabUi.selNew == true and tabUi.drawing == key
+end
+
+function tabUi.opened(key)
+    if ui.stick[key] then
+        if #tabUi.kept(key) > 0 then statusText = tabUi.showKept(key) or "" end
+    elseif key == "buildings" then
+        local id = buildingUi.current
+        if id and live(id) and buildingUi.isOn(id) and building.dataOf(id) then statusText = buildingUi.show(id) or "" end
+    end
+end
+
+function tabUi.sidewalks(fresh)
+    local L = tabUi.walkList
+    if L and not fresh then return L end
+    local opts, byValue = {}, {}
+    for _, p in ipairs(preview.collectUnits(findUnskinned("DecalRoad")).paths) do
+        if p.source ~= "meshroad" then
+            local ids  = p.srcIds or {p.id}
+            local name = objName(ids[1])
+            name       = (name ~= "") and name or tostring(ids[1])
+            local isl  = p.isIsland or p.profile == "island"
+            local o    = {value = p.id, ids = ids, tags = {isl and "traffic island" or "sidewalk"}, road = p,
+                          label = (#ids > 1) and tr("%s - %d DecalRoads", name, #ids) or name}
+            opts[#opts + 1] = o
+            byValue[p.id]   = o
+        end
+    end
+    L              = {opts = opts, byValue = byValue}
+    tabUi.walkList = L
+    return L
+end
+
+function tabUi.drawWalkPicker(ids)
+    local T         = windowUi.tex
+    local open      = (T.shown.walkpick or T.fresh.walkpick) and true or false
+    local L         = open and tabUi.sidewalks(not tabUi.walkOpen) or {opts = {}, byValue = {}}
+    tabUi.walkOpen  = open
+    local cur, mine = nil, {}
+    for _, id in ipairs(ids) do mine[id] = true end
+    for _, o in ipairs(L.opts) do
+        if mine[o.ids[1]] then cur = o.value end
+    end
+    local name       = ids[1] and objName(ids[1]) or ""
+    local shown      = (name ~= "") and name or (ids[1] and tostring(ids[1])) or lookup("choose a sidewalk")
+    local A          = tabUi.along
+    local it         = ui.iconItem("walkalong", iconOf.walkAlong, lookup("sidewalks along roads"), A.open and getFlagCols().on or nil, 18)
+    it.tip           = "sidewalks on both sides of the roads you choose: their width, their distance from the road, the roads, and make them"
+    local hit, value = windowUi.picker("walkpick", lookup("sidewalk"), cur, L.opts, shown, nil, {it}, function() A.open = not A.open end)
+    if A.open then tabUi.drawAlong() end
+    local o = hit and value and L.byValue[value]
+    if not o then return end
+    tabUi.pin("sidewalks", o.ids)
+    editor.selectObjects(o.ids)
+    statusText = tabUi.showKept("sidewalks") or tr("%s shown", o.label)
+end
+
+tabUi.along = {open = false, roads = {}, o = nil, file = "/settings/mage/walks.json", lib = require('editor/mage/modules/Walks')}
+
+function tabUi.alongOpts()
+    local A = tabUi.along
+    if A.o then return A.o end
+    local d, lim = A.lib.defaults, A.lib.limits
+    local raw    = readJson(A.file) or {}
+    A.o          = {}
+    for k, v in pairs(d) do
+        local n = tonumber(raw[k])
+        A.o[k]  = n and math.max(lim[k][1], math.min(lim[k][2], n)) or v
+    end
+    for _, f in ipairs(tabUi.autoFlags) do A.o[f.key] = raw[f.key] == true or nil end
+    return A.o
+end
+
+tabUi.alongFields = {{"width", "width of the sidewalk", 0.1}, {"gap", "distance from the road (below 0: over the road)", 0.1}}
+
+function tabUi.drawAlong()
+    local A      = tabUi.along
+    local o      = tabUi.alongOpts()
+    local d, lim = A.lib.defaults, A.lib.limits
+    if ui.beginProps("walkalongprops") then
+        for _, f in ipairs(tabUi.alongFields) do
+            local key = f[1]
+            ui.prop(lookup(f[2]))
+            local v = ui.number("walkalong_" .. key, "walkalongm_" .. key, "walkalongp_" .. key, o[key], lim[key][1], lim[key][2], d[key], f[3])
+            if v then
+                o[key] = v
+                common.writeJson(A.file, o)
+            end
+        end
+        ui.endProps()
+    end
+    local keep = {}
+    for _, id in ipairs(A.roads) do
+        if live(id) then keep[#keep + 1] = id end
+    end
+    A.roads    = keep
+    local take = ui.act("walkalongtake", iconOf.addRoads, "take the roads selected in the editor")
+    local make = ui.act("walkalongmake", iconOf.apply, "make the sidewalks", (#A.roads > 0) and ui.add or nil)
+    local city = ui.act("walkalongcity", iconOf.walkCity, "make sidewalks along every AI road")
+    take.tip   = "the DecalRoads selected now take the place of the list. with none selected the list is cleared"
+    make.tip   = "on both sides of the chosen roads, joined at the crossings. again, it updates the sidewalks it made and keeps their settings"
+    city.tip   = "every DecalRoad that AI cars drive on (drivability 1) gets sidewalks on both sides, with the settings above"
+    local row  = {take, make, city}
+    for _, f in ipairs(tabUi.autoFlags) do row[#row + 1] = tabUi.flagItem("walkalong" .. f.key, f, o[f.key] == true) end
+    local hit  = ui.row(row)
+    local flag = tabUi.flagHit(hit, "walkalong")
+    if flag then
+        o[flag.key] = not o[flag.key] or nil
+        common.writeJson(A.file, o)
+        statusText  = tr("%s: %s", lookup(flag.label), lookup(o[flag.key] and "on" or "off"))
+    elseif hit == "walkalongtake" then
+        local ids = {}
+        for _, id in ipairs(preview.selectedIds()) do
+            local obj = live(id)
+            if classOf(id) == "DecalRoad" and common.objField(obj, "material") ~= consts.markerMaterial then ids[#ids + 1] = id end
+        end
+        A.roads    = ids
+        statusText = (#ids > 0) and tr("%d roads chosen", #ids) or lookup("the list of roads is cleared")
+    elseif (hit == "walkalongmake" and #A.roads > 0) or hit == "walkalongcity" then
+        local list = A.roads
+        if hit == "walkalongcity" then
+            list = {}
+            for _, nm in ipairs(scenetree.findClassObjects("DecalRoad") or {}) do
+                local obj = scenetree.findObject(nm)
+                if obj and tonumber(common.objField(obj, "drivability")) == 1 and common.objField(obj, "material") ~= consts.markerMaterial then list[#list + 1] = obj:getID() end
+            end
+        end
+        A.city, A.first = hit == "walkalongcity", true
+        A.lib.start(list, o, {from = fieldOf.from, props = fieldOf.props, drops = fieldOf.drops, fixes = fieldOf.dropfix, along = fieldOf.along,
+                              tags = {fieldOf.curb, fieldOf.walk, fieldOf.profile, fieldOf.over, fieldOf.curbdims, fieldOf.drops, fieldOf.dropfix}})
+        if A.lib.progress() then hideTree() end
+    end
+    text((#A.roads > 0) and tr("%d roads chosen", #A.roads) or lookup("no roads chosen: select DecalRoads in the editor and take them"), ui.grey)
 end
 
 function tabUi.drawSidewalkTab(sel)
@@ -8025,19 +10882,636 @@ function tabUi.drawSidewalkTab(sel)
         alignRight(iconRowWidth(1))
         if iconButton("mkstarter", iconOf.createConfig, "fill from the starter set") then fillFromStarter() end
     end
-    local decalIds = sel.decalIds
+    local walks = tabUi.walksOf(sel.decalIds)
+    if tabUi.fresh("sidewalks") and #walks > 0 then tabUi.pin("sidewalks", walks) end
+    local decalIds = tabUi.kept("sidewalks")
+    tabUi.drawWalkPicker(decalIds)
     if #decalIds == 0 then
         text("select DecalRoads with the warning material in the SceneTree to make sidewalks and islands from them", ui.grey)
     else
-        textv(tr("selected DecalRoads: %d", #decalIds))
+        textv(tr((table.concat(sel.decalIds, ",") == table.concat(decalIds, ",")) and "selected DecalRoads: %d" or "last chosen DecalRoads: %d", #decalIds))
+        tabUi.drawKept("sidewalks", decalIds)
         tabUi.drawOver(decalIds)
         presetUi.drawCopy(decalIds)
         tabUi.drawCurbSizes(decalIds)
+        tabUi.drawFlip(decalIds)
+        tabUi.drawDrops(decalIds)
         for _, ax in ipairs(consts.decalAxes) do
             local tex = ax == "walk" or ax == "curb"
             if drawAxis(ax, decalIds, tex and function() windowUi.texMine(ax, decalIds) end) and tex then windowUi.texMore(ax, decalIds) end
         end
     end
+end
+
+tabUi.drops = require('editor/mage/core/Drops')
+
+function tabUi.drawFlip(ids)
+    local P  = tabUi.drops
+    local on = P.parse(dynValue(ids[1], fieldOf.props)).flip == true
+    local it = ui.iconItem("propsflip", iconOf.flipRoad, lookup("flip the road side"), on and getFlagCols().on or ui.grey, ui.icon)
+    it.tip   = "the lowered curbs take the road from the other side"
+    if ui.row({it}) then
+        for _, id in ipairs(ids) do
+            local pc = P.parse(dynValue(id, fieldOf.props))
+            pc.flip  = (not on) or nil
+            applyValue(fieldOf.props, P.encode(pc), {id})
+        end
+        statusText = lookup(on and "the road side is as found" or "the road side is flipped")
+    end
+end
+
+tabUi.drop      = {side = "road"}
+tabUi.dropNext  = {off = "road", road = "both", both = "far", far = "cancel", cancel = "off"}
+tabUi.dropSides = {{key = "road", label = "only the side by the road"}, {key = "both", label = "the whole width"}, {key = "far", label = "only the far side"}}
+tabUi.dropModes = {tabUi.dropSides[1], tabUi.dropSides[2], tabUi.dropSides[3], {key = "cancel", label = "cancel a lowered curb"}}
+tabUi.dropTips  = {off = "lowered curb: off - click to lower the side by the road where you click on the sidewalk",
+                   road = "lowered curb: the side by the road - a click on the sidewalk adds one, a click on one changes it. click for the whole width",
+                   both = "lowered curb: the whole width - a click on the sidewalk adds one, a click on one changes it. click for the far side",
+                   far  = "lowered curb: the far side - a click on the sidewalk adds one, a click on one changes it. click to cancel ones",
+                   cancel = "lowered curb: cancel - a click on a lowered curb takes it away. click to stop"}
+tabUi.autoFlags = {{key = "cross", icon = iconOf.dropOf.road, label = "lower at road crossings",
+                    tip = "the side by the road is lowered by itself where a crossing_white road decal reaches the sidewalk"},
+                   {key = "park", icon = iconOf.parking, label = "lower at parkings",
+                    tip = "where a parking opening is up to 3 m behind the sidewalk: the road side is lowered, the building side meets the parking's floor, and the sidewalk reaches the building"}}
+tabUi.dropOpen  = {}
+tabUi.dropUnits = {at = -math.huge, list = {}, byId = {}}
+tabUi.curbOpen  = {}
+tabUi.curbKinds = {cross = "by a crossing", park = "by a parking"}
+tabUi.dropLife  = 3.0
+
+function tabUi.dropOn()
+    return editor.editModes.mageDrop ~= nil and editor.editMode == editor.editModes.mageDrop
+end
+
+function tabUi.choosing()
+    return editor.editModes.mageChoose ~= nil and editor.editMode == editor.editModes.mageChoose
+end
+
+function tabUi.modeFrame()
+    local shown = editor.isWindowVisible(toolWindowName)
+    if tabUi.roadPick and tabUi.roadPicking(tabUi.roadPick.key) and not (tabUi.active == tabUi.roadPick.key and shown) then tabUi.roadPickMode(nil, false) end
+    if tabUi.dropOn() and not (tabUi.active == "sidewalks" and shown) then editor.selectEditMode(editor.editModes.objectSelect) end
+    if tabUi.choosing() and not shown then editor.selectEditMode(editor.editModes.objectSelect) end
+end
+
+function tabUi.dropFind(id, s, total)
+    local P = tabUi.drops
+    for i, e in ipairs(P.parseDrops(dynValue(id, fieldOf.drops))) do
+        e.total = total
+        if P.dropIn(e, s) then return i end
+    end
+    return nil
+end
+
+function tabUi.dropAdd(id, s, side, total)
+    local P    = tabUi.drops
+    local list = P.parseDrops(dynValue(id, fieldOf.drops))
+    for i, e in ipairs(list) do
+        e.total = total
+        if P.dropIn(e, s) then
+            if e.side == side then return end
+            e.side = side
+            applyValue(fieldOf.drops, P.encodeDrops(list), {id})
+            statusText = tr("lowered curb %d: %s", i, lookup(tabUi.sideLabel(side)))
+            return
+        end
+    end
+    list[#list + 1] = {at = s, side = side}
+    applyValue(fieldOf.drops, P.encodeDrops(list), {id})
+    statusText = tr("lowered curb added at %.1f m", s)
+end
+
+function tabUi.dropRemove(id, s, total)
+    local P    = tabUi.drops
+    local list = P.parseDrops(dynValue(id, fieldOf.drops))
+    for i, e in ipairs(list) do
+        e.total = total
+        if P.dropIn(e, s) then
+            table.remove(list, i)
+            applyValue(fieldOf.drops, P.encodeDrops(list), {id})
+            statusText = tr("lowered curb %d removed", i)
+            return
+        end
+    end
+    statusText = lookup("no lowered curb here")
+end
+
+function tabUi.sideLabel(side)
+    for _, o in ipairs(tabUi.dropModes) do
+        if o.key == side then return o.label end
+    end
+    return side
+end
+
+function tabUi.dropUpdate()
+    if imgui.IsKeyPressed(imgui.GetKeyIndex(imgui.Key_Escape)) then
+        editor.selectEditMode(editor.editModes.objectSelect)
+        return
+    end
+    if not editor.isViewportHovered() or editor.isAxisGizmoHovered() then return end
+    local ray = getCameraMouseRay()
+    local d   = ray and castRayStatic(ray.pos, ray.dir, placeUi.far)
+    if not (d and d < placeUi.far) then return end
+    local q         = ray.pos + ray.dir * d
+    local u, r      = tabUi.unitAt(tabUi.listOf("sidewalks"), q)
+    if not u then
+        if imgui.IsMouseClicked(0) then statusText = lookup("click on the sidewalk, or near it") end
+        return
+    end
+    tabUi.drawUnit(u, ColorF(1.0, 0.6, 0.1, 1.0))
+    if not imgui.IsMouseClicked(0) then return end
+    if table.concat(tabUi.kept("sidewalks"), ",") ~= tostring(r.id) then
+        tabUi.pin("sidewalks", {r.id})
+        tabUi.showKept("sidewalks")
+    end
+    local s, _, len = tabUi.drops.project(r.pts, q)
+    local n         = #r.pts
+    local total     = (n >= 3 and common.flat(r.pts[1] - r.pts[n]):length() < settings.paths.loopTol) and len or nil
+    local side      = tabUi.drop.side
+    local hand      = tabUi.dropFind(r.id, s, total)
+    local auto      = not hand and tabUi.autoAt(r.id, q)
+    if side == "cancel" and not auto then
+        tabUi.dropRemove(r.id, s, total)
+    elseif side == "cancel" then
+        if auto.off then
+            statusText = lookup("this automatic lowered curb is already cancelled")
+        else
+            tabUi.fixWrite(auto, function(f) f.off = true end)
+            statusText = lookup("the automatic lowered curb is cancelled")
+        end
+    elseif auto then
+        tabUi.fixWrite(auto, function(f)
+            f.off = nil
+            if auto.kind == "cross" then f.side = (side ~= "road") and side or nil end
+        end)
+        if auto.kind == "park" then
+            statusText = lookup(auto.off and "the automatic lowered curb is back" or "a lowered curb by a parking always takes the whole width")
+        else
+            statusText = tr("automatic lowered curb: %s", lookup(tabUi.sideLabel(side)))
+        end
+    else
+        tabUi.dropAdd(r.id, s, side, total)
+    end
+    tabUi.curbDirty(tabUi.unitOf(r.id))
+end
+
+function tabUi.walkSig()
+    local parts = {}
+    for _, id in ipairs(findUnskinned("DecalRoad")) do
+        local o    = live(id)
+        local n, s = o:getNodeCount(), 0.0
+        for i = 0, n - 1 do
+            local q = o:getNodePosition(i)
+            s       = s + q.x + q.y * 3.1 + q.z * 7.3 + o:getNodeWidth(i)
+        end
+        parts[#parts + 1] = string.format("%d:%d:%.3f:%s:%s:%s", id, n, s, tostring(dynValue(id, fieldOf.props)), tostring(dynValue(id, fieldOf.drops)), tostring(dynValue(id, fieldOf.dropfix)))
+    end
+    return table.concat(parts, "|")
+end
+
+function tabUi.units()
+    local D = tabUi.dropUnits
+    if os.clock() - D.at > tabUi.dropLife then
+        local sig      = tabUi.walkSig()
+        D.at, D.counts = os.clock(), nil
+        if sig ~= D.sig then
+            D.sig, D.list, D.byId, D.rows = sig, tabUi.sidewalks(true).opts, {}, nil
+            for _, o in ipairs(D.list) do
+                for _, id in ipairs(o.ids) do D.byId[id] = o end
+            end
+        end
+    end
+    return D
+end
+
+function tabUi.unitOf(id)
+    return tabUi.units().byId[id]
+end
+
+function tabUi.curbDirty(u)
+    local D          = tabUi.dropUnits
+    D.counts, D.rows = nil, nil
+    local paths      = (u and u.road) and preview.collectUnits(u.ids).paths or {}
+    for _, r in ipairs(paths) do
+        if r.id == u.road.id then u.road = r end
+    end
+end
+
+function tabUi.nearestId(ids, q)
+    local best, bd = ids[1], math.huge
+    for _, id in ipairs(ids) do
+        local r = ui.pathOf(id)
+        if r and #r.pts >= 2 then
+            local _, d = tabUi.drops.project(r.pts, q)
+            if d < bd then best, bd = id, d end
+        end
+    end
+    return best
+end
+
+function tabUi.autoAt(id, q)
+    local u = tabUi.unitOf(id)
+    if not (u and u.road) then return nil end
+    local P        = tabUi.drops
+    local best, bd = nil, math.huge
+    for _, a in ipairs(preview.autoDrops(u.road)) do
+        local d = common.flat(a.pt - q):length()
+        if d < P.dropValue(a, "len") / 2.0 + P.dropValue(a, "ramp") + 1.0 and d < bd then best, bd = a, d end
+    end
+    return best and {kind = best.kind, a = best, pt = best.pt, off = best.off, u = u} or nil
+end
+
+function tabUi.fixWrite(r, fn)
+    local P    = tabUi.drops
+    local id   = (r.a.fix and r.a.fix.src) or tabUi.nearestId(r.u.ids, r.pt)
+    local list = P.parseFixes(dynValue(id, fieldOf.dropfix))
+    local e, k = P.fixFor(list, r.kind, r.pt, 2.0)
+    if not e then
+        e, k    = {kind = r.kind, x = r.pt.x, y = r.pt.y}, #list + 1
+        list[k] = e
+    end
+    fn(e)
+    local any = false
+    for f in pairs(e) do any = any or (f ~= "kind" and f ~= "x" and f ~= "y") end
+    if not any then table.remove(list, k) end
+    applyValue(fieldOf.dropfix, P.encodeFixes(list), {id})
+    tabUi.curbDirty(r.u)
+end
+
+function tabUi.dropToolbar()
+    for _, o in ipairs(tabUi.dropModes) do
+        local bg = (tabUi.drop.side == o.key) and imgui.GetStyleColorVec4(imgui.Col_ButtonActive) or nil
+        if editor.uiIconImageButton(findIcon(iconOf.dropSideOf[o.key]), nil, nil, nil, bg, "##magedrop_" .. o.key) then
+            tabUi.drop.side = o.key
+            statusText      = tr("lowered curb: %s", lookup(tabUi.sideLabel(o.key)))
+        end
+        imgui.SetItemTooltip(rtl(o.label))
+        imgui.SameLine()
+    end
+end
+
+function tabUi.drawDrops(ids)
+    do
+        local st = tabUi.dropOn() and tabUi.drop.side or "off"
+        ui.offerDrop("sidewalks", {id = "dropclick", icon = iconOf.dropOf[st], label = "add by clicking on the sidewalk", tint = (st == "off") and ui.grey or getFlagCols().on,
+                                   tip = tabUi.dropTips[st],
+                         run = function()
+                             local nx = tabUi.dropNext[st]
+                             if nx == "off" then
+                                 editor.selectEditMode(editor.editModes.objectSelect)
+                                 statusText = "lowered curb: off"
+                                 return
+                             end
+                             tabUi.drop.side = nx
+                             if not tabUi.dropOn() then editor.selectEditMode(editor.editModes.mageDrop) end
+                             statusText = tr("lowered curb: %s", lookup(tabUi.sideLabel(nx)))
+                         end})
+    end
+    if not section("lowered curbs", true) then return end
+    if #ids > 0 then
+        ui.heading(lookup("the chosen sidewalk"))
+        tabUi.drawCurbTable(ids)
+        ui.heading(lookup("all the sidewalks with lowered curbs"))
+    end
+    tabUi.drawDropList()
+    text("for crossings and driveways. each spot is lowered over its length with a slope at each end, and can take its own texture", ui.grey)
+end
+
+function tabUi.flagItem(id, f, on)
+    local it = ui.iconItem(id, f.icon, lookup(f.label), on and getFlagCols().on or ui.grey, ui.icon)
+    it.tip   = lookup(f.label) .. " - " .. lookup(f.tip)
+    return it
+end
+
+function tabUi.flagHit(hit, pre)
+    for _, f in ipairs(tabUi.autoFlags) do
+        if hit == pre .. f.key then return f end
+    end
+    return nil
+end
+
+function tabUi.dropList()
+    local D = tabUi.units()
+    if D.counts then return D.counts end
+    local P, out = tabUi.drops, {}
+    for _, o in ipairs(D.list) do
+        local n = 0
+        for _, id in ipairs(o.ids) do
+            if live(id) then n = n + #P.parseDrops(dynValue(id, fieldOf.drops)) end
+        end
+        if n > 0 then out[#out + 1] = {o = o, n = n} end
+    end
+    D.counts = out
+    return out
+end
+
+function tabUi.lookAt(ids)
+    local lo, hi = vec3(math.huge, math.huge, math.huge), vec3(-math.huge, -math.huge, -math.huge)
+    for _, id in ipairs(ids) do
+        local r = ui.pathOf(id)
+        for _, p in ipairs(r and r.pts or {}) do
+            lo = vec3(math.min(lo.x, p.x), math.min(lo.y, p.y), math.min(lo.z, p.z))
+            hi = vec3(math.max(hi.x, p.x), math.max(hi.y, p.y), math.max(hi.z, p.z))
+        end
+    end
+    if lo.x == math.huge then return end
+    local f   = core_camera.getForward()
+    local dir = vec3(-f.x, -f.y, 0)
+    dir       = (dir:length() > 1e-6) and dir:normalized() or vec3(0, -1, 0)
+    buildingUi.aim(lo, hi, dir)
+end
+
+function tabUi.drawDropList()
+    local list = tabUi.dropList()
+    if #list == 0 then
+        text("no lowered curbs on the map yet", ui.grey)
+        return
+    end
+    local hit, at = nil, nil
+    if ui.beginTable("droplist", {0.7, 0.1, 0.1, 0.1}) then
+        for j, it in ipairs(list) do
+            local key  = it.o.ids[1]
+            local open = tabUi.dropOpen[key] == true
+            ui.cells({function()
+                local b = ui.btnItem(tr("%s - %d lowered curbs", it.o.label, it.n), "droppick_" .. j, open and ui.pick or ui.off, open and ui.white or nil, availWidth())
+                if b.draw() then hit, at = "pick", j end
+            end, function()
+                if ui.smallIcon("dropopen_" .. j, open and iconOf.opened or iconOf.closed, lookup(open and "hide the details" or "show the details"), nil, ui.icon) then hit, at = "open", j end
+            end, function()
+                if ui.smallIcon("droplook_" .. j, iconOf.focus, lookup("look at this sidewalk"), nil, ui.icon) then hit, at = "look", j end
+            end, function()
+                if ui.smallIcon("dropdel_" .. j, iconOf.remove, lookup("delete its lowered curbs"), nil, ui.icon) then hit, at = "del", j end
+            end})
+        end
+        imgui.EndTable()
+    end
+    local it = at and list[at]
+    if hit == "pick" then
+        tabUi.pin("sidewalks", it.o.ids)
+        editor.selectObjects(it.o.ids)
+        tabUi.dropOpen[it.o.ids[1]] = true
+    elseif hit == "open" then
+        tabUi.dropOpen[it.o.ids[1]] = not tabUi.dropOpen[it.o.ids[1]] or nil
+    elseif hit == "look" then
+        tabUi.lookAt(it.o.ids)
+        statusText = lookup("camera on the sidewalk")
+    elseif hit == "del" then
+        applyValue(fieldOf.drops, "", it.o.ids)
+        tabUi.curbDirty(it.o)
+        tabUi.dropOpen[it.o.ids[1]] = nil
+        statusText = tr("lowered curbs of %s deleted", it.o.label)
+        return
+    end
+    for _, e in ipairs(list) do
+        if tabUi.dropOpen[e.o.ids[1]] then
+            imgui.Separator()
+            ui.heading(e.o.label)
+            for _, id in ipairs(e.o.ids) do
+                if #tabUi.drops.parseDrops(dynValue(id, fieldOf.drops)) > 0 then
+                    if #e.o.ids > 1 then text(objName(id) ~= "" and objName(id) or tostring(id), ui.grey) end
+                    tabUi.drawDropEdit(id)
+                end
+            end
+        end
+    end
+end
+
+function tabUi.drawDropOne(id, i)
+    local P    = tabUi.drops
+    local list = P.parseDrops(dynValue(id, fieldOf.drops))
+    local e    = list[i]
+    if not e then return false end
+    local function save()
+        applyValue(fieldOf.drops, P.encodeDrops(list), {id})
+        tabUi.curbDirty(tabUi.unitOf(id))
+        statusText = lookup("lowered curbs changed")
+    end
+    local pre = "drop" .. id .. "_" .. i .. "_"
+    if ui.row({ui.textItem(rtl(tr("lowered curb %d at %.1f m", i, e.at))), ui.act(pre .. "del", iconOf.remove, "delete")}) then
+        table.remove(list, i)
+        save()
+        return true
+    end
+    if ui.beginProps(pre .. "p") then
+        for _, f in ipairs({{"at", "place along the sidewalk (m)"}, {"shift", "move from there (m)"}, {"len", "length of the low part"},
+                            {"ramp", "length of the slope at each side"}, {"depth", "how much lower"}}) do
+            ui.prop(lookup(f[2]))
+            local lim = P.dropLimits[f[1]]
+            local v   = ui.number(pre .. f[1], pre .. f[1] .. "dec", pre .. f[1] .. "inc", P.dropValue(e, f[1]), lim[1], lim[2], (f[1] ~= "at") and lim[3] or nil, (f[1] == "depth") and 0.01 or nil)
+            if v then
+                e[f[1]] = v
+                save()
+            end
+        end
+        ui.prop(lookup("which side"))
+        local hit = ui.cycle(pre .. "side", "which side", tabUi.dropSides, e.side, nil, "road")
+        if hit then
+            e.side = hit
+            save()
+        end
+        if e.side ~= "both" then
+            ui.prop(lookup("width of the low part"))
+            local lim = P.dropLimits.band
+            local v   = ui.number(pre .. "band", pre .. "banddec", pre .. "bandinc", P.dropValue(e, "band"), lim[1], lim[2], lim[3])
+            if v then
+                e.band = v
+                save()
+            end
+        end
+        ui.endProps()
+    end
+    tabUi.drawCurbTex(pre, e, save)
+    return false
+end
+
+function tabUi.drawCurbTex(pre, e, save)
+    text("texture of the lowered curb", ui.grey)
+    if e.tex and ui.row({ui.act(pre .. "tex_back", iconOf.restore, "back to the default value")}) then
+        e.tex = nil
+        save()
+    end
+    windowUi.texField(pre .. "tex", "walk", e.tex, "the sidewalk's own texture", nil, nil, function(v)
+        e.tex = (v ~= "") and v or nil
+        save()
+    end)
+    text("texture of the sidewalk's middle along the lowered part", ui.grey)
+    if e.mid and ui.row({ui.act(pre .. "mid_back", iconOf.restore, "back to the default value")}) then
+        e.mid = nil
+        save()
+    end
+    windowUi.texField(pre .. "mid", "walk", e.mid, "the sidewalk's own texture", nil, nil, function(v)
+        e.mid = (v ~= "") and v or nil
+        save()
+    end)
+end
+
+function tabUi.drawDropEdit(id)
+    local n = #tabUi.drops.parseDrops(dynValue(id, fieldOf.drops))
+    for i = 1, n do
+        if tabUi.drawDropOne(id, i) then return end
+        imgui.Separator()
+    end
+end
+
+function tabUi.curbRows(ids)
+    local D   = tabUi.units()
+    local key = table.concat(ids, ",")
+    if D.rows and D.rowsKey == key then return D.rows end
+    local P, rows, seen = tabUi.drops, {}, {}
+    for _, id in ipairs(ids) do
+        local u = tabUi.unitOf(id)
+        if u and not seen[u] then
+            seen[u]   = true
+            local pts = u.road and u.road.points or {}
+            local function along(q) return (#pts >= 2 and q) and (P.project(pts, q)) or 0.0 end
+            for _, sid in ipairs(u.ids) do
+                local path = ui.pathOf(sid)
+                for i, e in ipairs(P.parseDrops(dynValue(sid, fieldOf.drops))) do
+                    local q         = path and #path.pts >= 2 and P.pointAt(path.pts, e.at + P.dropValue(e, "shift")) or nil
+                    rows[#rows + 1] = {kind = "hand", id = sid, i = i, e = e, pt = q, s = along(q), u = u}
+                end
+            end
+            for _, a in ipairs(u.road and preview.autoDrops(u.road) or {}) do
+                rows[#rows + 1] = {kind = a.kind, a = a, pt = a.pt, off = a.off, s = along(a.pt), u = u}
+            end
+        end
+    end
+    table.sort(rows, function(x, y)
+        if x.u ~= y.u then return tostring(x.u.value) < tostring(y.u.value) end
+        return x.s < y.s
+    end)
+    D.rows, D.rowsKey = rows, key
+    return rows
+end
+
+function tabUi.rowKey(r)
+    if r.kind == "hand" then return "h" .. r.id .. "_" .. r.i end
+    return string.format("%s%.1f_%.1f", r.kind, r.pt.x, r.pt.y)
+end
+
+function tabUi.lookAtPt(q, len)
+    local h   = math.max(2.0, (len or 3.0) / 2.0)
+    local f   = core_camera.getForward()
+    local dir = vec3(-f.x, -f.y, 0)
+    dir       = (dir:length() > 1e-6) and dir:normalized() or vec3(0, -1, 0)
+    buildingUi.aim(q - vec3(h, h, 0.5), q + vec3(h, h, 1.5), dir)
+end
+
+function tabUi.drawCurbTable(ids)
+    local rows = tabUi.curbRows(ids)
+    if #rows == 0 then
+        text("this sidewalk has no lowered curbs", ui.grey)
+        return
+    end
+    local hit, at = nil, nil
+    if ui.beginTable("curbrows", {0.7, 0.1, 0.1, 0.1}) then
+        for j, r in ipairs(rows) do
+            local open = tabUi.curbOpen[tabUi.rowKey(r)] == true
+            local name = tr("lowered curb %d", j)
+            if r.kind ~= "hand" then name = name .. " - " .. lookup(r.off and "cancelled" or tabUi.curbKinds[r.kind]) end
+            ui.cells({function()
+                local b = ui.btnItem(name, "curbname_" .. j, open and ui.pick or ui.off, r.off and ui.grey or (open and ui.white or nil), availWidth())
+                if b.draw() then hit, at = "look", j end
+            end, function()
+                if r.pt and ui.smallIcon("curblook_" .. j, iconOf.focus, lookup("look"), nil, 18, nil, lookup("look at this lowered curb")) then hit, at = "look", j end
+            end, function()
+                if not r.off and ui.smallIcon("curbset_" .. j, iconOf.kitSettings, lookup("settings"), open and getFlagCols().on or nil, 18, nil, lookup(open and "close its settings" or "open its settings")) then
+                    hit, at = "open", j
+                end
+            end, function()
+                if r.off then
+                    if ui.smallIcon("curbback_" .. j, iconOf.restore, lookup("back"), nil, 18, nil, lookup("bring the automatic lowered curb back")) then hit, at = "back", j end
+                elseif ui.smallIcon("curbdel_" .. j, iconOf.remove, lookup("delete"), nil, 18, nil, lookup((r.kind == "hand") and "delete this lowered curb" or "cancel this automatic lowered curb")) then
+                    hit, at = "del", j
+                end
+            end})
+        end
+        imgui.EndTable()
+    end
+    local r = at and rows[at]
+    if hit == "look" and r.pt then
+        tabUi.lookAtPt(r.pt, r.e and tabUi.drops.dropValue(r.e, "len") or tabUi.drops.dropValue(r.a, "len"))
+        statusText = lookup("camera on the lowered curb")
+    elseif hit == "open" then
+        local key           = tabUi.rowKey(r)
+        tabUi.curbOpen[key] = (not tabUi.curbOpen[key]) or nil
+    elseif hit == "del" and r.kind == "hand" then
+        local P    = tabUi.drops
+        local list = P.parseDrops(dynValue(r.id, fieldOf.drops))
+        table.remove(list, r.i)
+        applyValue(fieldOf.drops, P.encodeDrops(list), {r.id})
+        tabUi.curbDirty(r.u)
+        statusText = tr("lowered curb %d removed", at)
+        return
+    elseif hit == "del" then
+        tabUi.fixWrite(r, function(f) f.off = true end)
+        statusText = lookup("the automatic lowered curb is cancelled")
+        return
+    elseif hit == "back" then
+        tabUi.fixWrite(r, function(f) f.off = nil end)
+        statusText = lookup("the automatic lowered curb is back")
+        return
+    end
+    for j, row in ipairs(rows) do
+        if not row.off and tabUi.curbOpen[tabUi.rowKey(row)] then
+            imgui.Separator()
+            ui.heading(tr("lowered curb %d", j))
+            if row.kind == "hand" then
+                if tabUi.drawDropOne(row.id, row.i) then return end
+            else
+                tabUi.drawAutoEdit(row, j)
+            end
+        end
+    end
+end
+
+tabUi.autoFields = {cross = {{"shift", "move from there (m)"}, {"len", "length of the low part"}, {"ramp", "length of the slope at each side"}, {"depth", "how much lower"}},
+                    park  = {{"len", "length of the low part"}, {"ramp", "length of the slope at each side"}, {"depth", "how much lower"}}}
+
+function tabUi.drawAutoEdit(r, j)
+    local P   = tabUi.drops
+    local a   = r.a
+    local pre = "curbauto_" .. j .. "_"
+    local function set(k, v)
+        tabUi.fixWrite(r, function(f) f[k] = v end)
+        statusText = lookup("lowered curbs changed")
+    end
+    text(lookup((r.kind == "cross") and "made by itself where a crossing reaches the sidewalk" or "made by itself in front of a parking"), ui.grey)
+    if a.fix and ui.row({ui.act(pre .. "auto", iconOf.restore, "back to the automatic values")}) then
+        tabUi.fixWrite(r, function(f)
+            for k in pairs(f) do
+                if k ~= "kind" and k ~= "x" and k ~= "y" then f[k] = nil end
+            end
+        end)
+        statusText = lookup("the automatic lowered curb is back")
+        return
+    end
+    if ui.beginProps(pre .. "p") then
+        for _, f in ipairs(tabUi.autoFields[r.kind]) do
+            ui.prop(lookup(f[2]))
+            local lim = P.dropLimits[f[1]]
+            local cur = (f[1] == "shift") and (a.fixShift or 0.0) or P.dropValue(a, f[1])
+            local v   = ui.number(pre .. f[1], pre .. f[1] .. "dec", pre .. f[1] .. "inc", cur, lim[1], lim[2], nil, (f[1] == "depth") and 0.01 or nil)
+            if v then set(f[1], v) end
+        end
+        if r.kind == "cross" then
+            ui.prop(lookup("which side"))
+            local hit = ui.cycle(pre .. "side", "which side", tabUi.dropSides, a.side or "road")
+            if hit then set("side", (hit ~= "road") and hit or nil) end
+            if (a.side or "road") ~= "both" then
+                ui.prop(lookup("width of the low part"))
+                local lim = P.dropLimits.band
+                local v   = ui.number(pre .. "band", pre .. "banddec", pre .. "bandinc", P.dropValue(a, "band"), lim[1], lim[2])
+                if v then set("band", v) end
+            end
+        end
+        ui.endProps()
+    end
+    local e = {tex = a.tex, mid = a.mid}
+    tabUi.drawCurbTex(pre, e, function()
+        tabUi.fixWrite(r, function(f) f.tex, f.mid = e.tex, e.mid end)
+        statusText = lookup("lowered curbs changed")
+    end)
 end
 
 tabUi.curbFields = {
@@ -8064,7 +11538,8 @@ function tabUi.drawCurbSizes(ids)
         for _, f in ipairs(tabUi.curbFields) do
             local lim = geometry.curbLimits[f.key]
             ui.prop(lookup(f.label))
-            local v = ui.number("curb" .. f.key, "curb" .. f.key .. "dec", "curb" .. f.key .. "inc", first[f.key] or defs[f.key], lim[1], lim[2], defs[f.key])
+            local v = ui.number("curb" .. f.key, "curb" .. f.key .. "dec", "curb" .. f.key .. "inc", first[f.key] or defs[f.key], lim[1], lim[2], defs[f.key],
+                                (f.key == "angle") and 1 or nil)
             if v then
                 transaction("MageCurbSizes", function()
                     for _, id in ipairs(ids) do
@@ -8116,11 +11591,13 @@ function tabUi.drawMeshTab(sel)
     for _, id in ipairs(sel.meshIds) do picked[#picked + 1] = id end
     local pre = tabUi.wallPrefix()
     for _, n in ipairs(sel.built) do
-        if n:sub(1, #pre) == pre then
+        if n:startswith(pre) then
             fromObj = true
             for _, id in ipairs(tabUi.membersOf(n)) do picked[#picked + 1] = id end
         end
     end
+    if tabUi.fresh("meshes") and #picked > 0 then tabUi.pin("meshes", picked) end
+    picked = tabUi.kept("meshes")
     tabUi.drawWallPicker(picked)
     if #picked == 0 then
         text("select MeshRoads with the warning material in the SceneTree to give them walls, a top surface, bridges, battlements and gates", ui.grey)
@@ -8129,6 +11606,7 @@ function tabUi.drawMeshTab(sel)
     local wall    = tabUi.wallOf(picked)
     local meshIds = (tabUi.sync and wall.chains > 0) and wall.members or picked
     tabUi.drawMeshList(meshIds)
+    tabUi.drawKept("meshes", meshIds)
     if wall.chains > 0 then tabUi.drawWallBar(wall) end
     if #meshIds == 1 and buildingUi.isOn(meshIds[1]) then
         text("this MeshRoad is a floor of a building - its floors, windows and doors are in the buildings tab", ui.grey)
@@ -8163,14 +11641,18 @@ function tabUi.drawBuildingTab(sel)
     if not palette then return tabUi.drawNoConfig() end
     local meshIds = sel.meshIds
     local one     = (#meshIds == 1) and meshIds[1] or nil
-    local loose   = nil
-    if one and building.dataOf(one) then
-        if one ~= buildingUi.current then buildingUi.pin(one) end
-    elseif one then
-        loose = one
+    if tabUi.fresh("buildings") then
+        buildingUi.loose = nil
+        if one and building.dataOf(one) then
+            if one ~= buildingUi.current then buildingUi.pin(one) end
+        elseif one then
+            buildingUi.loose = one
+        end
     end
-    if buildingUi.current and not scenetree.findObjectById(buildingUi.current) then buildingUi.current = nil end
-    local id = loose or buildingUi.current
+    if buildingUi.current and store.isGhost(buildingUi.current) then buildingUi.current = buildingUi.unpack(buildingUi.current) end
+    if buildingUi.loose and not store.find(buildingUi.loose) then buildingUi.loose = nil end
+    if buildingUi.current and not store.find(buildingUi.current) then buildingUi.current = nil end
+    local id = buildingUi.loose or buildingUi.current
     buildingUi.drawTop(id)
     buildingUi.drawPicker(buildingUi.current)
     if not id then
@@ -8214,11 +11696,314 @@ function tabUi.drawSettingsTab()
     windowUi.drawConfigs()
 end
 
+tabUi.obj = {lib = require('editor/mage/modules/Objects'), kind = "window", pick = nil, draft = nil, err = nil, buf = nil, place = {}, open = {}, skip = {}, keep = false,
+             packBuf = nil}
+
+tabUi.objKinds = {{"window", "windows"}, {"door", "doors"}, {"balcony", "balconies"}, {"awning", "awnings"}, {"stairs", "stairs"}, {"pillar", "pillars"},
+                  {"corbel", "corbels"}, {"ac", "air conditioners"}, {"dish", "satellite dishes"}, {"flowers", "flower boxes"}, {"pots", "plant pots"},
+                  {"roofac", "air conditioners on the roof"}, {"roofdish", "satellite dishes on the roof"}, {"custom", "a new kind of my own"}}
+tabUi.objAt   = {windows = {"over", "under", "beside"}, doors = {"over", "beside", "front"}, wall = {"on"}, corner = {"on"}, top = {"on"}, edge = {"on"}}
+tabUi.objZero = {x = {{"start", "start"}, {"middle", "middle"}, {"end", "end"}}, y = {{"back", "back on the wall"}, {"middle", "middle"}, {"front", "front"}},
+                  z = {{"bottom", "bottom"}, {"middle", "middle"}, {"top", "top"}}}
+
+function tabUi.objName(path)
+    return tostring(path):match("([^/]+)%.[dD][aA][eE]$") or tostring(path)
+end
+
+function tabUi.objKindLabel(kind)
+    for _, k in ipairs(tabUi.objKinds) do
+        if k[1] == kind then return k[2] end
+    end
+    return kind
+end
+
+function tabUi.objDepth(id, cur)
+    local v = nil
+    if ui.beginProps(id) then
+        ui.prop(lookup("depth in the wall"))
+        v = ui.number(id, id .. "dec", id .. "inc", cur or 0.0, -2.0, 2.0, 0.0)
+        ui.endProps()
+    end
+    return v
+end
+
+function tabUi.objPick(id, label, cur, list, write, def)
+    local opts = {}
+    for _, k in ipairs(list) do opts[#opts + 1] = {value = k[1], label = lookup(k[2])} end
+    ui.prop(lookup(label))
+    if def ~= nil and ui.backIcon(id .. "_back", cur ~= def) then write(def) end
+    windowUi.picker(id, nil, cur, opts, nil, function(v)
+        if not windowUi.trying() then write(v) end
+    end)
+end
+
+function tabUi.iconPick(id, cur, write)
+    local names = tabUi.iconNames
+    if not names then
+        names = tableKeysSorted(editor.icons or {})
+        for _, f in ipairs(FS:findFiles(iconLower.dir, "*.png", 0, true, false) or {}) do
+            table.insert(names, 1, "mage." .. tostring(f):match("([^/]+)%.png$"))
+        end
+        tabUi.iconNames = names
+    end
+    local tags = {"all", "MaGE", "the editor's icons"}
+    return windowUi.listPopup(id, {
+        text  = cur or lookup("choose an icon"),
+        w     = 300,
+        h     = 300,
+        heads = function() return false end,
+        head  = windowUi.tagHead(id, tags),
+        scroll = function() return id .. "|" .. tostring(windowUi.tex.tab[id]) end,
+        peek  = function() return nil end,
+        rows  = function(query)
+            local rows = {}
+            for _, n in ipairs(names) do
+                local o = {value = n, label = n, tags = {n:sub(1, 5) == "mage." and "MaGE" or "the editor's icons"}}
+                if windowUi.inTab(id, o, tags, query) and texture.matches(query, n) then rows[#rows + 1] = o end
+            end
+            return rows
+        end,
+        row   = function(o, i, hot)
+            iconLower.draw(id .. "_ic" .. i, o.value, consts.vec20)
+            imgui.SameLine()
+            return imgui.Selectable1(o.value .. "##" .. id .. "_opt" .. i, o.value == cur or hot), imgui.IsItemHovered()
+        end,
+        take  = function(o) return true, o.value, o.value end,
+    }, function(v)
+        if not windowUi.trying() then write(v) end
+    end)
+end
+
+function tabUi.objPlace(id, e, custom)
+    local ch = nil
+    local function set(k, v)
+        ch    = ch or {}
+        ch[k] = v
+    end
+    if not ui.beginProps(id .. "_pl") then return nil end
+    ui.prop(lookup("turn"))
+    local turn = ui.cycle(id .. "_turn", "turn", {{key = "0", label = "0"}, {key = "90", label = "90"}, {key = "180", label = "180"}, {key = "270", label = "270"}}, tostring(e.turn or 0), nil, "0")
+    if turn then set("turn", tonumber(turn)) end
+    local zero = e.zero or {}
+    for _, ax in ipairs({{"x", "zero point along"}, {"y", "zero point in depth"}, {"z", "zero point in height"}}) do
+        local states = {}
+        for _, z in ipairs(tabUi.objZero[ax[1]]) do states[#states + 1] = {key = z[1], label = z[2]} end
+        ui.prop(lookup(ax[2]))
+        local hit = ui.cycle(id .. "_zero" .. ax[1], ax[2], states, zero[ax[1]] or states[1].key, nil, states[1].key)
+        if hit then
+            local z = {x = zero.x, y = zero.y, z = zero.z}
+            z[ax[1]] = hit
+            set("zero", z)
+        end
+    end
+    local off = e.off or {}
+    for _, ax in ipairs({{"x", "move along (m)"}, {"y", "move out (m)"}, {"z", "move up (m)"}}) do
+        ui.prop(lookup(ax[2]))
+        local v = ui.number(id .. "_off" .. ax[1], id .. "_off" .. ax[1] .. "dec", id .. "_off" .. ax[1] .. "inc", off[ax[1]] or 0.0, -10.0, 10.0, 0)
+        if v then
+            local o  = {x = off.x or 0.0, y = off.y or 0.0, z = off.z or 0.0}
+            o[ax[1]] = v
+            set("off", o)
+        end
+    end
+    if custom then
+        tabUi.objPick(id .. "_anchor", "attached to", e.anchor or "windows", {{"windows", "the windows"}, {"doors", "the doors"}, {"wall", "the walls"},
+                      {"corner", "the corners"}, {"top", "the flat top"}, {"edge", "the top edge"}}, function(v)
+            set("anchor", v)
+            set("at", tabUi.objAt[v][1])
+        end, "windows")
+        local ats = {}
+        for _, a in ipairs(tabUi.objAt[e.anchor or "windows"]) do ats[#ats + 1] = {a, buildingUi.atWord[a]} end
+        if #ats > 1 then tabUi.objPick(id .. "_at", "where", e.at or ats[1][1], ats, function(v) set("at", v) end, ats[1][1]) end
+        if e.at == "beside" then
+            ui.prop(lookup("side"))
+            local hit = ui.cycle(id .. "_hand", "side", {{key = "right", label = "right", icon = "mage.side_right"}, {key = "left", label = "left", icon = "mage.side_left"},
+                                                         {key = "both", label = "both sides", icon = "mage.side_both"}}, e.hand or "right", nil, "right")
+            if hit then set("hand", hit) end
+        end
+        ui.prop(lookup("gap"))
+        local g = ui.number(id .. "_gap", id .. "_gapdec", id .. "_gapinc", e.gap or 0.1, 0.0, 5.0, 0.1)
+        if g then set("gap", g) end
+        ui.prop(lookup("icon"))
+        if ui.backIcon(id .. "_icon_back", e.icon ~= nil and e.icon ~= "widgets") then set("icon", "widgets") end
+        tabUi.iconPick(id .. "_icon", e.icon, function(v) set("icon", v) end)
+    end
+    ui.endProps()
+    return ch
+end
+
+function tabUi.objMeasure()
+    local o        = tabUi.obj
+    local p        = o.place
+    o.draft, o.err = o.lib.measure(o.pick, {kind = o.kind, dy = p.dy, turn = p.turn, zero = p.zero, off = p.off})
+    if o.draft then
+        for _, k in ipairs({"anchor", "at", "hand", "gap", "icon"}) do o.draft[k] = p[k] end
+    end
+end
+
+function tabUi.drawObjectAdd()
+    local o    = tabUi.obj
+    local opts = {}
+    text("put DAE files in art/shapes/mage/objects/ in your user folder, or use the models of a window scan, and choose one here", ui.grey)
+    for _, p in ipairs(o.lib.files()) do opts[#opts + 1] = {value = p, label = o.lib.shortName(p), tags = {o.lib.folderOf(p)}} end
+    local function take(v)
+        o.pick, o.place = v, {anchor = "windows", at = "beside", hand = "right", gap = 0.1}
+        tabUi.objMeasure()
+        bufWrite(o.buf, "")
+    end
+    windowUi.picker("objfile", nil, o.pick, opts, (not o.pick) and lookup("choose a DAE file") or nil, function(v)
+        if not windowUi.trying() then take(v) end
+    end)
+    local sel   = preview.selectedIds()
+    local world = #sel == 1 and o.lib.worldShape(sel[1]) or nil
+    if world then
+        textv(tr("selected in the world: %s", tabUi.objName(world)), ui.grey)
+        if ui.row({ui.act("objworld", iconOf.addToConfig, "use the object selected in the world")}) then take(world) end
+    end
+    if o.err then textv(o.err, ui.orange) end
+    local e = o.draft
+    if not e then return end
+    textv(tr("%.2f x %.2f m, %.2f m deep", e.size[1], e.size[2], e.size[3]), ui.grey)
+    if ui.beginProps("objkindp") then
+        tabUi.objPick("objkind", "used as", o.kind, tabUi.objKinds, function(v)
+            o.kind = v
+            tabUi.objMeasure()
+        end)
+        ui.endProps()
+    end
+    e = o.draft
+    if not e then return end
+    if o.kind == "window" or o.kind == "door" then
+        if e.hole then
+            textv(tr("hole in the wall: %.2f x %.2f m, %s", e.hole.w, e.hole.h, lookup(windowUi.labels[e.shape])), ui.grey)
+            if e.rise then textv(tr("arch height %.2f m", e.rise), ui.grey) end
+        else
+            text("no hole: it sits on the face of the wall", ui.grey)
+        end
+        if e.noWall then text("the scan did not find the face of the wall: scan again, or set the depth yourself", ui.orange) end
+        local dy = tabUi.objDepth("objdy", e.dy)
+        text("more pushes it into the wall, less brings it out of the wall", ui.grey)
+        if dy then
+            o.place.dy = dy
+            tabUi.objMeasure()
+        end
+    else
+        local ch = tabUi.objPlace("objp", o.draft, o.kind == "custom")
+        for k, v in pairs(ch or {}) do o.place[k] = v end
+        if ch then tabUi.objMeasure() end
+        text("the zero point is the point of the model that goes where the building puts it: the back on the wall, in the middle, at the bottom", ui.grey)
+    end
+    local field = {w = consts.dimFieldW * 2, draw = function()
+        imgui.PushItemWidth(consts.dimFieldW * 2)
+        imgui.InputText("##objname", o.buf, 64)
+        imgui.PopItemWidth()
+    end}
+    if ui.row({ui.act("objadd", iconOf.toSaved, "add to my objects"), field}) then
+        local name = bufRead(o.buf):gsub("^%s+", ""):gsub("%s+$", "")
+        if name == "" then name = tabUi.objName(o.pick) end
+        local p         = o.place
+        local done, err = o.lib.add(o.pick, o.kind, name, {dy = o.draft.dy, turn = p.turn, zero = p.zero, off = p.off, anchor = p.anchor, at = p.at, hand = p.hand,
+                                                           gap = p.gap, icon = p.icon})
+        if done then
+            statusText             = tr("%s added to my objects", name)
+            o.pick, o.draft, o.err = nil, nil, nil
+            bufWrite(o.buf, "")
+            return
+        end
+        statusText = err
+    end
+    if bufRead(o.buf) == "" then textv(tr("empty name: %s", tabUi.objName(o.pick)), ui.grey) end
+end
+
+function tabUi.drawObjectList()
+    local o     = tabUi.obj
+    local items = o.lib.library().items
+    if #items == 0 then text("no objects yet", ui.grey) end
+    for k, e in ipairs(items) do
+        local hole = e.type == "window" or e.type == "door"
+        local row  = {ui.textItem(rtl(modules.label(e.file))), ui.textItem(lookup(tabUi.objKindLabel(e.type)), ui.grey)}
+        if not hole then row[#row + 1] = ui.act("objedit_" .. k, "tune", "where it sits", o.open[e.file] and ui.pick or nil) end
+        row[#row + 1] = ui.act("objdel_" .. k, iconOf.remove, "delete")
+        local hit     = ui.row(row)
+        if hit == "objdel_" .. k then
+            if o.lib.remove(e.file) then
+                statusText = tr("%s removed from my objects", e.name or tabUi.objName(e.file))
+            else
+                statusText = lookup("could not write the objects file")
+            end
+        elseif hit then
+            o.open[e.file] = not o.open[e.file]
+        end
+        if hole then
+            local dy = tabUi.objDepth("objdy_" .. k, e.dy)
+            if dy then
+                local done, err = o.lib.setDepth(e.file, dy)
+                statusText      = done and tr("%s set to %s", lookup("depth in the wall"), string.format("%g", dy)) or err
+                if done then windowUi.tex.redraw = true end
+            end
+        elseif o.open[e.file] then
+            local ch = tabUi.objPlace("objp_" .. k, e, e.type == "custom")
+            if ch then
+                local done, err = o.lib.setPlace(e.file, ch)
+                statusText      = done and tr("%s changed", e.name or tabUi.objName(e.file)) or err
+                if done then windowUi.tex.redraw = true end
+            end
+        end
+    end
+    text("my objects are kept for every map. each one is in the model list of its kind, and a new kind of my own has its own tab with the building's models", ui.grey)
+end
+
+function tabUi.drawPackMake()
+    local o     = tabUi.obj
+    local items = o.lib.library().items
+    text("a pack holds the objects you choose, ready to share: put art/shapes/mage/packs/ with it from your user folder in a zip in the mods folder", ui.grey)
+    local list, any = {}, false
+    for k, e in ipairs(items) do
+        if modules.listed(e.file) then
+            local hit, on = ui.check("packsel_" .. k, modules.label(e.file), not o.skip[e.file])
+            if hit then o.skip[e.file] = not on end
+            if not o.skip[e.file] then list[#list + 1] = e end
+            any = true
+        end
+    end
+    if not any then return text("no objects yet", ui.grey) end
+    local hit, keep = ui.check("packkeep", "keep them in my objects too", o.keep)
+    if hit then o.keep = keep end
+    local field = {w = consts.dimFieldW * 2, draw = function()
+        imgui.PushItemWidth(consts.dimFieldW * 2)
+        imgui.InputText("##packname", o.packBuf, 64)
+        imgui.PopItemWidth()
+    end}
+    local name = bufRead(o.packBuf):gsub("^%s+", ""):gsub("%s+$", "")
+    if ui.row({ui.act("packmake", iconOf.exportDae, "make the pack"), field}) then
+        if not name:match("^[%w_%-]+$") then
+            statusText = lookup("the pack name: English letters, digits, _ and - only")
+        elseif #list == 0 then
+            statusText = lookup("choose at least one object")
+        else
+            local n, dir = o.lib.makePack(name, list, o.keep)
+            statusText   = n and tr("pack %s made with %s objects in %s", name, tostring(n), dir) or dir
+            if n then windowUi.tex.redraw = true end
+        end
+    end
+    if name == "" then text("write the pack's name", ui.grey) end
+    text("a pack with the same name keeps its objects and gets the new ones", ui.grey)
+end
+
+function tabUi.drawObjectsTab()
+    tabUi.obj.buf     = tabUi.obj.buf or imgui.ArrayChar(64)
+    tabUi.obj.packBuf = tabUi.obj.packBuf or imgui.ArrayChar(64)
+    if section("add an object", true) then tabUi.drawObjectAdd() end
+    if section("my objects", true) then tabUi.drawObjectList() end
+    if section("make a pack", false) then tabUi.drawPackMake() end
+end
+
 tabUi.list = {
     {key = "sidewalks", label = "sidewalks", draw = tabUi.drawSidewalkTab},
     {key = "meshes",    label = "MeshRoads", draw = tabUi.drawMeshTab},
     {key = "buildings", label = "buildings", draw = tabUi.drawBuildingTab},
     {key = "place",     label = "place buildings", draw = tabUi.drawPlaceTab},
+    {key = "objects",   label = "my objects", draw = tabUi.drawObjectsTab},
     {key = "coverage",  label = "coverage",  draw = tabUi.drawCoverageTab},
     {key = "import",    label = "import",    draw = tabUi.drawImportTab},
     {key = "settings",  label = "settings",  draw = tabUi.drawSettingsTab},
@@ -8226,21 +12011,92 @@ tabUi.list = {
 
 function tabUi.drawTabs(sel)
     buildingUi.open = tabUi.active == "buildings"
-    local items = {}
+    local items     = {}
     for _, t in ipairs(tabUi.list) do
         local on          = t.key == tabUi.active
         items[#items + 1] = ui.iconItem("tab_" .. t.key, iconOf[t.key], lookup(t.label), on and ui.white or ui.grey, ui.icon, on and ui.pick or nil)
     end
     local hit = ui.row(items)
-    if hit then tabUi.active = hit:sub(5) end
+    if hit and hit:sub(5) ~= tabUi.active then
+        tabUi.active    = hit:sub(5)
+        buildingUi.open = tabUi.active == "buildings"
+        tabUi.opened(tabUi.active)
+    end
     imgui.Separator()
     for _, t in ipairs(tabUi.list) do
         if t.key == tabUi.active then
             imgui.BeginChild1("magebody_" .. t.key, imgui.ImVec2(0, 0), true)
-            ui.main = true
+            ui.main       = true
+            tabUi.drawing = t.key
             t.draw(sel)
+            tabUi.drawing = nil
             imgui.EndChild()
         end
+    end
+end
+
+ui.ctx = {}
+
+function ui.offer(tab, entries)
+    ui.ctx[tab]       = ui.ctx[tab] or {}
+    ui.ctx[tab].items = entries
+    ui.ctx[tab].at    = ui.frame
+end
+
+function ui.offerDrop(tab, entry)
+    ui.ctx[tab]        = ui.ctx[tab] or {}
+    ui.ctx[tab].drop   = entry
+    ui.ctx[tab].dropAt = ui.frame
+end
+
+function tabUi.drawEntry(e, px)
+    local t = e.tip and (e.tipDone and e.tip or lookup(e.tip)) or nil
+    if ui.smallIcon(e.id, e.icon, lookup(e.label), e.tint, px or 36, e.bg, t) then e.run() end
+end
+
+tabUi.toolCols  = 9
+tabUi.toolSplit = 3
+
+function tabUi.toolAt(x0, full, step, gap)
+    return function(k) return rtlLayout and (x0 + full - k * step + gap) or (x0 + (k - 1) * step) end
+end
+
+function tabUi.rowTwo(wide)
+    local w, gap = iconSize()
+    local s      = imgui.uiscale[0]
+    local step   = (wide + gap) / tabUi.toolCols
+    local px     = math.max(12, math.min(36, (step - gap - (w - 36 * s)) / s))
+    return step, px, px * s + 2 * imgui.GetStyle().FramePadding.y
+end
+
+function tabUi.drawToolRow(x0, full, wide)
+    local ctx      = ui.ctx[tabUi.active] or {}
+    local items    = (ctx.at == ui.frame - 1) and ctx.items or {}
+    local drop     = (ctx.dropAt == ui.frame - 1) and ctx.drop or nil
+    local _, gap   = iconSize()
+    local step, px = tabUi.rowTwo(wide)
+    local at       = tabUi.toolAt(x0, full, step, gap)
+    drawVisRow(px, at)
+    if drop then
+        imgui.SameLine()
+        imgui.SetCursorPosX(at(4))
+        tabUi.drawEntry(drop, px)
+    end
+    for k, e in ipairs(items) do
+        imgui.SameLine()
+        imgui.SetCursorPosX(at(4 + k))
+        tabUi.drawEntry(e, px)
+    end
+end
+
+function tabUi.drawBoxes(sx, x0, full, boxes)
+    local list = imgui.GetWindowDrawList()
+    local col  = imgui.GetColorU321(imgui.Col_FrameBg)
+    local r    = imgui.GetStyle().FrameRounding
+    for _, b in ipairs(boxes) do
+        local x1 = sx + (rtlLayout and (x0 + full - b[2]) or (x0 + b[1]))
+        local x2 = sx + (rtlLayout and (x0 + full - b[1]) or (x0 + b[2]))
+        imgui.ImDrawList_AddRectFilled(list, imgui.ImVec2(x1, b[3]), imgui.ImVec2(x2, b[3] + b[4]), col, r)
     end
 end
 
@@ -8248,41 +12104,73 @@ function tabUi.drawTools()
     local st = imgui.GetStyle()
     local rh = 36 * imgui.uiscale[0] + 2 * st.FramePadding.y
     imgui.BeginChild1("magetools", imgui.ImVec2(0, 2 * rh + st.ItemSpacing.y + 2 * st.WindowPadding.y + 2), true)
-    drawSlots(toolbarSlots())
-    drawVisRow()
+    local w, gap     = iconSize()
+    local x0, full   = imgui.GetCursorPosX(), availWidth()
+    local slots      = toolbarSlots()
+    local wide       = #slots * w + (#slots - 1) * gap
+    local scr        = imgui.GetCursorScreenPos()
+    local at         = tabUi.toolAt(x0, full, w + gap, gap)
+    local step, _, h = tabUi.rowTwo(wide)
+    local y2         = scr.y + rh + st.ItemSpacing.y
+    local cut        = tabUi.toolSplit * step
+    tabUi.drawBoxes(scr.x - x0, x0, full, {{0, wide, scr.y, rh}, {0, cut - gap, y2, h}, {cut, wide, y2, h}})
+    for k, slot in ipairs(slots) do
+        if k > 1 then imgui.SameLine() end
+        imgui.SetCursorPosX(at(k))
+        slot()
+    end
+    tabUi.drawToolRow(x0, full, wide)
     imgui.EndChild()
 end
 
 local function onEditorGui()
+    if store.level() ~= editor.getLevelPath() then store.load(editor.getLevelPath()) end
+    common.collideFrame()
     matUi.texBudget = 0
-    rtlLayout = layout.rtlConfig or isRtlText(lookup("sidewalks"))
+    rtlLayout       = layout.rtlConfig or isRtlText(lookup("sidewalks"))
     batFix.attach()
-    buildArch.scanStep()
     windowUi.tex.frame = windowUi.tex.frame + 1
     ui.frame           = ui.frame + 1
-    if windowUi.tex.redraw then
-        windowUi.tex.redraw = false
-        preview.rerender()
+    if exporter.progress() then
+        stepUpdate()
+    elseif tabUi.along.lib.progress() then
+        stepWalks()
+    elseif placeUi.buildNow and not placeUi.job and not placeUi.spawn then
+        placeUi.buildNow = nil
+        runUpdate(false)
+    else
+        buildArch.scanStep()
+        if windowUi.tex.redraw then
+            windowUi.tex.redraw = false
+            preview.rerender()
+        end
+        roadArch.install()
+        preview.refreshLive()
+        tabUi.keepPick()
+        building.sync()
+        tabUi.watch()
+        buildingUi.pushFrame()
+        buildingUi.pickFrame()
+        tabUi.modeFrame()
+        buildingUi.syncGone()
+        buildingUi.syncMoved()
+        placeUi.frame()
     end
-    roadArch.install()
-    preview.refreshLive()
-    tabUi.keepPick()
-    building.sync()
-    tabUi.watch()
-    buildingUi.pushFrame()
-    buildingUi.pickFrame()
-    buildingUi.syncGone()
-    placeUi.frame()
     ensureRegistered()
     if not editor.isWindowVisible(toolWindowName) then return end
 
     if editor.beginWindow(toolWindowName, rtl("MaGE - Map Geometry Engine")) then
         ui.pushTheme()
-        tabUi.drawTools()
-        local sel = tabUi.selectionInfo()
-        drawStatus(sel.built)
-        if #sel.built == 0 then srcCache.key = nil end
-        tabUi.drawTabs(sel)
+        if not drawBuild() then
+            tabUi.drawTools()
+            local sel     = tabUi.selectionInfo()
+            local selNow  = table.concat(sel.ids, ",")
+            tabUi.selNew  = selNow ~= tabUi.selLast
+            tabUi.selLast = selNow
+            drawStatus(sel.built)
+            if #sel.built == 0 then srcCache.key = nil end
+            tabUi.drawTabs(sel)
+        end
         ui.popTheme()
     end
     editor.endWindow()
@@ -8291,13 +12179,29 @@ end
 
 ensureRegistered = function()
     if registered then return end
-    editor.editModes.magePick = {displayName = "MaGE building", onUpdate = function() buildingUi.pickUpdate() end, onActivate = function() end,
-                                 onDeactivate = function() end, onDeleteSelection = function() buildingUi.removeWins() end,
-                                 icon = findIcon(iconOf.pickWorld), iconTooltip = "MaGE building",
-                                 auxShortcuts = {}, hideObjectIcons = true}
-    editor.editModes.magePlace = {displayName = "MaGE placing", onUpdate = function() placeUi.update() end, onActivate = function() end,
-                                  onDeactivate = function() placeUi.ghost = nil end, icon = findIcon(iconOf.place), iconTooltip = "MaGE placing",
-                                  auxShortcuts = {}, hideObjectIcons = true}
+    editor.editModes.magePick     = {displayName = "MaGE building", onUpdate = function() buildingUi.pickUpdate() end, onActivate = function() end,
+                                     onDeactivate = function() end, onDeleteSelection = function() buildingUi.removeWins() end, auxShortcuts = {}, hideObjectIcons = true}
+    editor.editModes.mageRoadPick = {displayName = "MaGE choose", onUpdate = function() tabUi.roadPickUpdate() end, onActivate = function() end,
+                                     onDeactivate = function() tabUi.roadPick = nil end, auxShortcuts = {}, hideObjectIcons = true}
+    editor.editModes.mageChoose   = {displayName = "MaGE choose anything", onUpdate = function() tabUi.chooseUpdate() end,
+                                     onActivate = function()
+                                         editor.showWindow(toolWindowName)
+                                         tabUi.lists, buildingUi.boxCache = {}, nil
+                                     end, onDeactivate = function() end,
+                                     onDeleteSelection = function() buildingUi.removeWins() end, icon = findIcon(iconOf.chooseTool),
+                                     iconTooltip = "MaGE - choose anything in the world", auxShortcuts = {}, hideObjectIcons = true}
+    editor.editModes.mageDrop     = {displayName = "MaGE lowered curb", onUpdate = function() tabUi.dropUpdate() end,
+                                     onActivate = function()
+                                         editor.showWindow(toolWindowName)
+                                         tabUi.active, tabUi.lists = "sidewalks", {}
+                                     end, onDeactivate = function() end, onToolbar = function() tabUi.dropToolbar() end, icon = findIcon(iconOf.dropTool),
+                                     iconTooltip = "MaGE - lower the curb of any sidewalk", auxShortcuts = {}, hideObjectIcons = true}
+    editor.editModes.magePlace    = {displayName = "MaGE placing", onUpdate = function() placeUi.update() end,
+                                     onActivate = function()
+                                         editor.showWindow(toolWindowName)
+                                         if not placeUi.mode then placeUi.start("one") end
+                                     end, onDeactivate = function() placeUi.ghost = nil preview.placeHide() end, onToolbar = function() placeUi.toolbar() end, icon = findIcon(iconOf.placeTool),
+                                     iconTooltip = "MaGE - a new building", auxShortcuts = {}, hideObjectIcons = true}
     editor.registerWindow(toolWindowName, imgui.ImVec2(380, 560))
     editor.addWindowMenuItem(rtl("Map Geometry Engine"), function()
         editor.showWindow(toolWindowName)
@@ -8312,6 +12216,7 @@ end
 local function onEditorInitialized()
     ensureRegistered()
     loadConfig()
+    store.load(editor.getLevelPath())
 end
 
 local function onEditorAfterOpenLevel()
@@ -8319,22 +12224,25 @@ local function onEditorAfterOpenLevel()
     buildArch.reset()
     buildArch.repair()
     building.reset()
-    buildingUi.current, buildingUi.view, buildingUi.picked = nil, nil, nil
+    buildingUi.current, buildingUi.view, buildingUi.picked  = nil, nil, nil
     placeUi.roads, placeUi.job, placeUi.spawn, placeUi.mode = {}, nil, nil, nil
     placeUi.lines, placeUi.linesKey                         = nil, nil
     buildingUi.goneShells, buildingUi.goneKeys              = nil, nil
-    visCache, srcCache                                     = {at = -1}, {key = nil}
-    matUi.matSet, matUi.texCache, selectedMat              = nil, {}, nil
+    buildingUi.poses                                        = {}
+    visCache, srcCache                                      = {at = -1}, {key = nil}
+    matUi.set, matUi.texCache, selectedMat                  = nil, {}, nil
+    tabUi.nodes, tabUi.roadPick, buildingUi.loose           = nil, nil, nil
     preview.afterOpenLevel()
     exporter.emptyTrash()
     loadConfig()
+    store.load(editor.getLevelPath())
     coverage   = nil
     statusText = ""
 end
 
 local function open()
     ensureRegistered()
-    matUi.matClassCache = {}
+    matUi.classCache = {}
     if not palette then loadConfig() end
     editor.showWindow(toolWindowName)
 end
@@ -8347,13 +12255,33 @@ M.onEditorInspectorFieldChanged = preview.fieldChanged
 M.onEditorGui                   = onEditorGui
 M.onEditorInitialized           = onEditorInitialized
 M.onEditorAfterOpenLevel        = onEditorAfterOpenLevel
-M.onClientEndMission            = preview.endMission
-M.onEditorBeforeSaveLevel       = preview.beforeSave
+M.onClientEndMission            = function(...)
+    preview.placeForget()
+    placeUi.mode, placeUi.ghost, placeUi.anchor, placeUi.hist, placeUi.at = nil, nil, nil, {}, 0
+    tabUi.along.lib.abort()
+    if exporter.progress() then exporter.abort() end
+    showTree()
+    store.reset()
+    preview.endMission(...)
+end
+M.onEditorBeforeSaveLevel       = function(...)
+    while exporter.progress() do stepUpdate(math.huge) end
+    while tabUi.along.lib.progress() do stepWalks(math.huge) end
+    preview.beforeSave(...)
+    store.save(editor.getLevelPath())
+end
+M.onEditorDeactivated           = function()
+    preview.placeClear()
+    placeUi.mode, placeUi.ghost, placeUi.anchor, placeUi.hist, placeUi.at = nil, nil, nil, {}, 0
+    while exporter.progress() do stepUpdate(math.huge) end
+    while tabUi.along.lib.progress() do stepWalks(math.huge) end
+end
 M.onEditorAfterSaveLevel        = preview.afterSave
 M.open                          = open
 M.onExtensionUnloaded           = function()
     batFix.detach()
     roadArch.uninstall()
+    preview.placeClear()
     preview.clearPreview()
 end
 

@@ -1,11 +1,13 @@
 -- =============================================================================
 -- MaGE - Building Architect runtime fixes
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M      = {}
 local logTag = 'mage'
+
+local C = require("editor/mage/core/Common")
 
 -- =============================================================================
 -- CONSTANTS
@@ -27,10 +29,6 @@ local hookRerequire = nil
 -- =============================================================================
 -- UTILITIES
 -- =============================================================================
-
-local function pack(...)
-    return select('#', ...), {...}
-end
 
 local function upvalueIndex(f, name)
     if type(f) ~= 'function' then return nil end
@@ -62,8 +60,7 @@ local function wrapControl(control)
         local origPush    = im.PushFont3
         local origPop     = im.PopFont
         local origWidgets = {}
-        local windows     = 0
-        local fonts       = 0
+        local fonts       = {0}
         local inner       = 0
         local ids         = 0
         local seen        = {}
@@ -75,7 +72,7 @@ local function wrapControl(control)
                 seen[key] = n
                 im.PushID1('batFix_' .. key .. '_' .. n)
                 ids        = ids + 1
-                local c, r = pack(f(...))
+                local c, r = C.pack(f(...))
                 im.PopID()
                 ids        = ids - 1
                 return unpack(r, 1, c)
@@ -85,26 +82,29 @@ local function wrapControl(control)
         local function iconKey(icon, _, _, _, _, id) return tostring(icon) .. tostring(id) end
 
         api.beginWindow = function(...)
-            inner      = inner + 1
-            local n, r = pack(origBegin(...))
-            inner      = inner - 1
-            windows    = windows + 1
+            inner             = inner + 1
+            local n, r        = C.pack(origBegin(...))
+            inner             = inner - 1
+            fonts[#fonts + 1] = 0
             return unpack(r, 1, n)
         end
         api.endWindow = function(...)
+            if #fonts > 1 then
+                for _ = 1, fonts[#fonts] do origPop() end
+                fonts[#fonts] = nil
+            end
             inner      = inner + 1
-            local n, r = pack(origEnd(...))
+            local n, r = C.pack(origEnd(...))
             inner      = inner - 1
-            windows    = windows - 1
             return unpack(r, 1, n)
         end
         api.uiIconImageButton = scoped(origIcon, iconKey)
         im.PushFont3          = function(...)
-            if inner == 0 then fonts = fonts + 1 end
+            if inner == 0 then fonts[#fonts] = fonts[#fonts] + 1 end
             return origPush(...)
         end
         im.PopFont = function(...)
-            if inner == 0 then fonts = fonts - 1 end
+            if inner == 0 then fonts[#fonts] = math.max(0, fonts[#fonts] - 1) end
             return origPop(...)
         end
         for _, name in ipairs(idWidgets) do
@@ -112,11 +112,11 @@ local function wrapControl(control)
             im[name]          = scoped(im[name], labelKey)
         end
 
-        local n, r = pack(xpcall(control, debug.traceback, ...))
+        local n, r = C.pack(xpcall(control, debug.traceback, ...))
 
         for _ = 1, ids do im.PopID() end
-        for _ = 1, fonts do origPop() end
-        for _ = 1, windows do origEnd() end
+        while #fonts > 1 do api.endWindow() end
+        for _ = 1, fonts[1] do origPop() end
 
         api.beginWindow       = origBegin
         api.endWindow         = origEnd
@@ -158,7 +158,7 @@ local function patchWorld(W)
             if button == 0 then return false end
             return drag(button, ...)
         end
-        local n, r         = pack(xpcall(onUpdate, debug.traceback, ...))
+        local n, r         = C.pack(xpcall(onUpdate, debug.traceback, ...))
         im.IsMouseDragging = drag
         if not r[1] then error(r[2], 0) end
         return unpack(r, 2, n)
@@ -181,10 +181,10 @@ local function apply(patch, mod)
 end
 
 local function installRerequire()
-    if origRerequire or type(rerequire) ~= 'function' then return end
+    if origRerequire then return end
     origRerequire = rerequire
     hookRerequire = function(path, ...)
-        local n, r = pack(origRerequire(path, ...))
+        local n, r = C.pack(origRerequire(path, ...))
         if path == uiPath then
             apply(patchUi, r[1])
         elseif path == worldPath then

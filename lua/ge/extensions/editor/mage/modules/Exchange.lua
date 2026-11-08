@@ -1,12 +1,13 @@
 -- =============================================================================
 -- MaGE - export and import of buildings
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M = {}
 
 local B       = require("editor/mage/modules/Building")
+local Store   = require("editor/mage/modules/Store")
 local E       = require("editor/mage/modules/Export")
 local C       = require("editor/mage/core/Common")
 local G       = require("editor/mage/core/Geometry")
@@ -23,7 +24,6 @@ local ext       = ".mage.json"
 local version   = 1
 local listAge   = 2.0
 local importDir = "art/shapes/mage/imported/"
-local images    = {png = true, dds = true, jpg = true, jpeg = true, tga = true}
 local plainMods = {windows = true, doors = true, roof = true}
 
 -- =============================================================================
@@ -36,25 +36,16 @@ local listed = nil
 -- NAMES
 -- =============================================================================
 
-local function lead(path)
-    local p = tostring(path)
-    return (p:sub(1, 1) == "/") and p or ("/" .. p)
-end
-
-local function safe(s)
-    return (tostring(s):gsub("[^%w_%-]", "_"))
-end
-
 local function mapName()
-    return (editor.getLevelPath() or ""):match("([^/]+)/*$") or "map"
+    return editor.getLevelPath():match("([^/]+)/*$") or "map"
 end
 
 local function autoName(label)
-    return safe(mapName() .. "_" .. label .. "_" .. os.date("%Y-%m-%d_%H%M"))
+    return G.mr.daeName(mapName() .. "_" .. label .. "_" .. os.date("%Y-%m-%d_%H%M"))
 end
 
 local function objName(id)
-    local o = scenetree.findObjectById(id)
+    local o = Store.find(id)
     local n = o and o:getName()
     return n ~= "" and n or nil
 end
@@ -62,10 +53,6 @@ end
 -- =============================================================================
 -- DESCRIBE
 -- =============================================================================
-
-local function round(v)
-    return math.floor(v * 10.0 + 0.5) / 10.0
-end
 
 local function wallLabel(v)
     if type(v) ~= "string" then return nil end
@@ -98,7 +85,7 @@ local function describe(t)
         local d = B.parse(p.dyn.building)
         if d and d.host then units = units + 1 end
         local cfg = Window.parse(p.dyn.windows)
-        for _, k in ipairs(Window.modKeys) do
+        for _, k in ipairs(Window.allKeys()) do
             local m = cfg and cfg.mods[k]
             if m and (m.on or next(m.faces or {})) then
                 if k == "roof" and not roof then
@@ -110,7 +97,7 @@ local function describe(t)
             end
         end
     end
-    return {floors = floors, len = round(len), wid = round(ns[1][4]), roof = roof, wall = wallLabel(home.p.dyn.wall), mods = mods, units = units}
+    return {floors = floors, len = C.roundTo(len, 10), wid = C.roundTo(ns[1][4], 10), roof = roof, wall = wallLabel(home.p.dyn.wall), mods = mods, units = units}
 end
 
 local function canon(v)
@@ -135,7 +122,7 @@ local function collect(homes)
         local t, c = B.capture(home)
         if t then
             local text, fr = B.twinOf(home)
-            local key      = text and ("t" .. C.hash(text)) or ("c" .. C.hash(canon(t)))
+            local key      = text and ("t" .. hashStringSHA256(text)) or ("c" .. hashStringSHA256(canon(t)))
             local r        = fr and fr.r or 0.0
             local st       = byKey[key]
             if not st then
@@ -161,47 +148,12 @@ end
 -- FILES
 -- =============================================================================
 
-local function copyFile(from, to)
-    FS:copyFile(from, to)
-    return FS:fileExists(to)
-end
-
-local function deep(v)
-    if type(v) ~= "table" then return v end
-    local out = {}
-    for k, x in pairs(v) do out[k] = deep(x) end
-    return out
-end
-
-local function relocate(def, srcDir, keep, outDir, copied)
-    local function walk(t)
-        for k, v in pairs(t) do
-            if type(v) == "table" then
-                walk(v)
-            elseif type(v) == "string" then
-                local e = v:match("%.(%w+)$")
-                if e and images[e:lower()] then
-                    local full = (v:sub(1, 1) == "/") and v or (srcDir .. v)
-                    if full:lower():sub(1, #keep) == keep:lower() then
-                        local dst = outDir .. full:match("([^/]+)$")
-                        if copied[dst] == nil then copied[dst] = copyFile(full, dst) end
-                        t[k] = dst
-                    else
-                        t[k] = full
-                    end
-                end
-            end
-        end
-    end
-    walk(def)
-end
-
 local function levelMats()
     local lp, defs = editor.getLevelPath(), {}
     for _, f in ipairs(FS:findFiles(lp, "*.materials.json", -1, true, false) or {}) do
-        local path = lead(f)
+        local path = C.lead(f)
         local d    = C.readJson(path)
-        for name, def in pairs(type(d) == "table" and d or {}) do
+        for name, def in pairs(d or {}) do
             if type(def) == "table" and not defs[name] then defs[name] = {def = def, dir = path:match("^(.*/)")} end
         end
     end
@@ -244,12 +196,12 @@ local function exportDae(name, homes)
     if not xml then return nil, tris end
     local dae = dir .. name .. ".dae"
     if not mr.writeChecked(dae, xml) then return nil, C.tr("could not write %s", dae) end
-    local defs, mats, copied = levelMats(), {}, {}
+    local defs, mats, copied = levelMats(), {}, C.newCopies()
     for m in xml:gmatch('<material id="[^"]*" name="([^"]+)"') do
         local e = defs[m]
         if e then
-            local def = deep(e.def)
-            relocate(def, e.dir, editor.getLevelPath(), dir, copied)
+            local def = deepcopy(e.def)
+            C.relocate(def, e.dir, editor.getLevelPath(), dir, copied)
             def.persistentId = nil
             mats[m]          = def
         end
@@ -269,8 +221,13 @@ end
 -- IMPORT
 -- =============================================================================
 
+local function plainFile(v)
+    return v == nil or (type(v) == "string" and v:find("^[%w_%-][%w_%-%.]*$") ~= nil and not v:find("..", 1, true))
+end
+
 local function valid(d)
     if type(d) ~= "table" or type(d.buildings) ~= "table" or #d.buildings == 0 then return false end
+    if not (plainFile(d.dae) and plainFile(d.materials)) then return false end
     for _, st in ipairs(d.buildings) do
         if type(st) ~= "table" or type(st.t) ~= "table" or type(st.t.parts) ~= "table" or type(st.at) ~= "table" or #st.at == 0 or type(st.desc) ~= "table" then return false end
         for _, a in ipairs(st.at) do
@@ -284,7 +241,7 @@ local function exports(force)
     if listed and not force and os.clock() - listed.at < listAge then return listed.list end
     local list = {}
     for _, f in ipairs(FS:findFiles(root, "*" .. ext, -1, true, false) or {}) do
-        local path = lead(f)
+        local path = C.lead(f)
         local d    = C.readJson(path)
         if valid(d) then
             d.file, d.dir, d.name = path, path:match("^(.*/)"), path:match("([^/]+)%.mage%.json$")
@@ -305,24 +262,27 @@ end
 
 local function removeDae(data)
     local o = scenetree.findObject(data.name)
-    if o then o:delete() end
+    if o then
+        o:delete()
+        C.collide()
+    end
 end
 
 local function importDae(rec, pos, yaw)
-    local dir = editor.getLevelPath() .. importDir .. safe(rec.name) .. "/"
+    local dir = editor.getLevelPath() .. importDir .. G.mr.daeName(rec.name) .. "/"
     local dae = dir .. rec.dae
-    if not copyFile(rec.dir .. rec.dae, dae) then return nil, C.tr("could not write %s", dae) end
+    if not C.copyFile(rec.dir .. rec.dae, dae) then return nil, C.tr("could not write %s", dae) end
     if rec.materials then
         local mats   = C.readJson(rec.dir .. rec.materials)
-        local copied = {}
-        for _, def in pairs(type(mats) == "table" and mats or {}) do
-            if type(def) == "table" then relocate(def, rec.dir, rec.dir, dir, copied) end
+        local copied = C.newCopies()
+        for _, def in pairs(mats or {}) do
+            if type(def) == "table" then C.relocate(def, rec.dir, rec.dir, dir, copied) end
         end
         local file = dir .. rec.materials
-        if not C.writeJson(file, type(mats) == "table" and mats or {}) then return nil, C.tr("could not write %s", file) end
+        if not C.writeJson(file, mats or {}) then return nil, C.tr("could not write %s", file) end
         loadJsonMaterialsFile(file)
     end
-    local data = {file = dae, pos = vec3(pos.x, pos.y, pos.z), yaw = yaw, name = Sim.getUniqueName("mage_import_" .. safe(rec.name))}
+    local data = {file = dae, pos = vec3(pos.x, pos.y, pos.z), yaw = yaw, name = Sim.getUniqueName("mage_import_" .. G.mr.daeName(rec.name))}
     editor.history:commitAction("MageImportDae", data, removeDae, placeDae)
     return data.name
 end
@@ -333,8 +293,6 @@ end
 
 M.root           = root
 M.autoName       = autoName
-M.describe       = describe
-M.collect        = collect
 M.homesOf        = homesOf
 M.exportSkeleton = exportSkeleton
 M.exportDae      = exportDae

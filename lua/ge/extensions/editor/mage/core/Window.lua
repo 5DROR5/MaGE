@@ -1,11 +1,12 @@
 -- =============================================================================
 -- MaGE - MeshRoad windows
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M = {}
 
+local C       = require("editor/mage/core/Common")
 local Gate    = require("editor/mage/core/Gate")
 local Modules = require("editor/mage/core/Modules")
 
@@ -13,7 +14,6 @@ local Modules = require("editor/mage/core/Modules")
 -- CONSTANTS
 -- =============================================================================
 
-local styles   = {"round", "quarter", "rect", "pointed"}
 local faceKeys = {"right", "left", "start", "end"}
 
 local limits = {
@@ -23,8 +23,9 @@ local limits = {
     width    = {0.1,  50.0,   1.2},
     gap      = {0.0,  50.0,   0.5},
     height   = {0.1,  50.0,   1.3},
-    sill     = {0.05, 1000.0, 1.0},
+    sill     = {0.02, 1000.0, 1.0},
     sink     = {0.0,  2.0,    0.0},
+    wallGap  = {0.0,  5.0,    0.02},
 }
 
 local modKeys = {"windows", "doors", "balcony", "stairs", "pillar", "corner", "pilaster", "plinth", "course", "roofborder", "roof", "gutter", "ac", "dish",
@@ -60,10 +61,11 @@ local modLimits = {
     bulge   = {0.0, 1.0, 0.0},
     flatten = {0.0, 1.0, 0.0},
     peak    = {-0.9, 0.9, 0.0},
+    gap     = {0.0, 5.0, 0.1},
 }
 
 local moreKeys = {"lift", "from", "to", "count", "space", "deep", "tall", "wide", "grate", "taperA", "taperB", "bulge", "flatten", "peak"}
-local ownKeys  = {"lift", "from", "to", "deep", "tall", "wide", "grate", "out", "taperA", "taperB", "bulge", "flatten", "peak"}
+local ownKeys  = {"lift", "from", "to", "deep", "tall", "wide", "grate", "out", "taperA", "taperB", "bulge", "flatten", "peak", "gap"}
 local ownSides = {"top", "side", "bottom"}
 local moreMax  = 8
 
@@ -76,7 +78,7 @@ local roles = {
     roofborder = function(r) return r.roof end,
     roof       = function(r) return r.roof end,
     gutter     = function(r) return r.roof end,
-    dish       = function(r) return r.roof end,
+    ac         = function(r) return not r.ground end,
     pots       = function(r) return r.roof end,
     roofac     = function(r) return r.roof end,
     roofdish   = function(r) return r.roof end,
@@ -84,10 +86,15 @@ local roles = {
 }
 
 local floorKeys   = {"width", "gap", "height", "sill"}
-local optKeys     = {rise = {0.05, 50.0}, lead = {0.0, 1000.0}, tail = {0.0, 1000.0}, count = {1, 200}, depth = {0.01, 1000.0}}
+local optKeys     = {rise = {0.05, 50.0}, lead = {0.0, 1000.0}, tail = {0.0, 1000.0}, count = {1, 200}, depth = {0.01, 1000.0}, sink = {0.0, 2.0},
+                     wallGap = {0.0, 5.0}}
 local aligns      = {start = true, ["end"] = true}
 local globalKeys  = {"depth", "margin", "floorGap", "sink"}
+local innerKeys   = {"inWall", "inTop", "inFloor"}
 local clearance   = 0.02
+local baseGap     = clearance - 0.005
+local groundTol   = 0.05
+local winClear    = 0.1
 local endShare    = 0.45
 local arcTol      = 0.05
 local arcMinSteps = 8
@@ -96,13 +103,18 @@ local snapTol     = 1e-4
 local minJamb     = 0.01
 local topClear    = 0.2
 local doorGap     = 0.1
+local winGap      = 1.0
+local openGap     = 0.4
 local trackStep   = 0.05
 local backGap     = 0.05
 local nicheBack   = 0.05
 local kinds       = {through = true, niche = true}
 local backs       = {wall = true, hall = true, open = true}
-local moveLimit   = {s = 50.0, z = 10.0, v = 50.0}
-local moveDims    = {w = {0.1, 50.0}, h = {0.1, 50.0}, rise = {0.05, 50.0}, depth = {0.01, 1000.0}}
+local parks       = {hall = true, through = true}
+local parkDepth   = 6.0
+local farSide     = 1e9
+local moveLimit   = {s = 50.0, z = 10.0, v = 50.0, r = 180.0}
+local moveDims    = {w = {0.1, 50.0}, h = {0.1, 50.0}, rise = {0.05, 50.0}, depth = {0.01, 1000.0}, sink = {0.0, 2.0}}
 local slotFaces   = {right = true, left = true, start = true, ["end"] = true, both = true, top = true}
 local pinMax      = 64
 
@@ -118,13 +130,6 @@ local reports   = {}
 -- DATA
 -- =============================================================================
 
-local function isStyle(s)
-    for _, k in ipairs(styles) do
-        if k == s then return true end
-    end
-    return false
-end
-
 local function num(v, key)
     local l = limits[key]
     local n = tonumber(v) or l[3]
@@ -138,11 +143,41 @@ local function isFace(s)
     return false
 end
 
+local function posKey(face, pos)
+    return face .. "|@" .. string.format("%.2f", pos)
+end
+
+local function keyFace(key)
+    if type(key) ~= "string" then return nil end
+    return key:match("^(%a+)|%d+$") or key:match("^(%a+)|@%-?[%d%.]+$")
+end
+
+local function keyPos(key)
+    return tonumber(key:match("|@(%-?[%d%.]+)$"))
+end
+
+local function findKey(tabs, face, pos, legacy, tol)
+    local want     = posKey(face, pos)
+    local best, bd = nil, tol
+    for _, t in ipairs(tabs) do
+        if t[want] ~= nil then return want, want end
+        for key in pairs(t) do
+            local kp = keyFace(key) == face and keyPos(key)
+            if kp and math.abs(kp - pos) < bd then best, bd = key, math.abs(kp - pos) end
+        end
+    end
+    if best then return best, want end
+    for _, t in ipairs(tabs) do
+        if legacy and t[legacy] ~= nil then return legacy, want end
+    end
+    return want, want
+end
+
 local function cleanMoves(src)
     if type(src) ~= "table" then return nil end
     local out = nil
     for key, mv in pairs(src) do
-        local face = type(key) == "string" and key:match("^(%a+)|%d+$")
+        local face = keyFace(key)
         if face and slotFaces[face] and type(mv) == "table" then
             local o = {}
             for k, l in pairs(moveLimit) do
@@ -156,7 +191,7 @@ local function cleanMoves(src)
                 local v = tonumber(mv[k])
                 if v and v == v then o[k] = math.max(l[1], math.min(l[2], v)) end
             end
-            if isStyle(mv.style) then o.style = mv.style end
+            if Gate.isStyle(mv.style) then o.style = mv.style end
             if mv.dir == "right" or mv.dir == "left" then o.dir = mv.dir end
             if type(mv.tex) == "string" and mv.tex ~= "" then o.tex = mv.tex end
             if backs[mv.back] then o.back = mv.back end
@@ -170,20 +205,27 @@ local function cleanMoves(src)
 end
 
 local function cleanFloor(f)
-    if type(f) ~= "table" or not isStyle(f.style) then return nil end
+    if type(f) ~= "table" or not Gate.isStyle(f.style) then return nil end
     local out = {style = f.style, dir = (f.dir == "right") and "right" or "left"}
     for _, k in ipairs(floorKeys) do out[k] = num(f[k], k) end
-    if type(f.wall) == "string" and f.wall ~= "" then out.wall = f.wall end
+    if type(f.wall) == "string" and f.wall ~= "" and not tonumber(f.at) then out.wall = f.wall end
+    if type(f.tex) == "string" and f.tex ~= "" then out.tex = f.tex end
     if type(f.dae) == "string" and f.dae ~= "" then out.dae = f.dae end
     if isFace(f.face) then out.face = f.face end
     if tonumber(f.at) then out.at = math.max(0.0, math.min(1.0, tonumber(f.at))) end
     if kinds[f.kind] then out.kind = f.kind end
     if out.at and backs[f.back] then out.back = f.back end
+    if out.at and parks[f.park] then out.park = f.park end
+    if out.at and f.link == true then out.link = true end
+    if out.park and f.dark == true then out.dark = true end
+    for _, k in ipairs(innerKeys) do
+        if out.park and type(f[k]) == "string" and f[k] ~= "" then out[k] = f[k] end
+    end
     for k, l in pairs(optKeys) do
         local v = tonumber(f[k])
         if v then out[k] = math.max(l[1], math.min(l[2], v)) end
     end
-    if out.count then out.count = math.floor(out.count + 0.5) end
+    if out.count then out.count = round(out.count) end
     if out.style == "rect" then out.rise = nil end
     if aligns[f.align] then out.align = f.align end
     out.moves = cleanMoves(f.moves)
@@ -194,10 +236,18 @@ local function newMod()
     return {on = false, faces = {}}
 end
 
+local function allKeys()
+    local out = {}
+    for _, k in ipairs(modKeys) do out[#out + 1] = k end
+    for _, it in ipairs(Modules.customs()) do out[#out + 1] = it.key end
+    return out
+end
+
 local function cleanMod(m)
     local out = newMod()
     if type(m) ~= "table" then return out end
     out.on = m.on == true
+    if m.hand == "left" or m.hand == "right" or m.hand == "both" then out.hand = m.hand end
     if type(m.dae) == "string" and m.dae ~= "" then out.dae = m.dae end
     if m.snap == false then out.snap = false end
     if type(m.mat) == "string" and m.mat ~= "" then out.mat = m.mat end
@@ -210,6 +260,7 @@ local function cleanMod(m)
     if m.turn == true then out.turn = true end
     if m.skin == true then out.skin = true end
     if m.sides == true then out.sides = true end
+    if m.only == true then out.only = true end
     if m.bay == "arc" then out.bay = "arc" end
     for _, k in ipairs({"top", "bottom", "side"}) do
         if type(m[k]) == "string" and m[k] ~= "" then out[k] = m[k] end
@@ -225,7 +276,7 @@ local function cleanMod(m)
     end
     if type(m.drop) == "table" then
         for key, v in pairs(m.drop) do
-            if v == true and type(key) == "string" and key:match("^%a+|%d+$") then
+            if v == true and keyFace(key) then
                 out.drop      = out.drop or {}
                 out.drop[key] = true
             end
@@ -234,7 +285,7 @@ local function cleanMod(m)
     out.moves = cleanMoves(m.moves)
     if type(m.own) == "table" then
         for slot, e in pairs(m.own) do
-            local face = type(slot) == "string" and slot:match("^(%a+)|%d+$")
+            local face = keyFace(slot)
             if face and slotFaces[face] and type(e) == "table" then
                 local o = {}
                 for _, k in ipairs(ownKeys) do
@@ -274,9 +325,9 @@ local function cleanMod(m)
             local ok      = type(pin) == "table"
             local u, v, z = ok and tonumber(pin.u), ok and tonumber(pin.v), ok and tonumber(pin.z)
             if u and v and z and u == u and v == v and z == z and #(out.pins or {}) < pinMax then
-                local from              = type(pin.from) == "string" and pin.from:match("^%a+|%d+$") and pin.from or nil
+                local from              = keyFace(pin.from) and pin.from or nil
                 out.pins                = out.pins or {}
-                local lift = type(pin.own) == "table" and tonumber(pin.own.lift)
+                local lift              = type(pin.own) == "table" and tonumber(pin.own.lift)
                 out.pins[#out.pins + 1] = {u = u, v = v, z = z, from = from, dae = (type(pin.dae) == "string" and pin.dae ~= "") and pin.dae or nil,
                                            own = (lift and lift == lift) and {lift = math.max(modLimits.lift[1], math.min(modLimits.lift[2], lift))} or nil}
             end
@@ -288,13 +339,13 @@ end
 local function cleanMods(data)
     local src = type(data.mods) == "table" and data.mods or {}
     local out = {}
-    for _, k in ipairs(modKeys) do out[k] = cleanMod(src[k]) end
+    for _, k in ipairs(allKeys()) do out[k] = cleanMod(src[k]) end
     if data.modules == true and type(data.mods) ~= "table" then out.windows.on, out.doors.on = true, true end
     return out
 end
 
 local function anyMod(mods)
-    for _, k in ipairs(modKeys) do
+    for _, k in ipairs(allKeys()) do
         local m = mods[k]
         if k ~= "windows" and k ~= "doors" then
             if m.on then return true end
@@ -342,6 +393,12 @@ local function clean(data)
         local c = cleanFloor(f)
         if c then floors[#floors + 1] = c end
     end
+    local was = {}
+    for i, f in ipairs(floors) do was[f] = i end
+    table.sort(floors, function(a, b)
+        if a.sill ~= b.sill then return a.sill < b.sill end
+        return was[a] < was[b]
+    end)
     local mods = cleanMods(data)
     if #floors == 0 and not anyMod(mods) then return nil end
     local faces = type(data.faces) == "table" and data.faces or {right = true, left = true}
@@ -360,23 +417,17 @@ local function clean(data)
     return out
 end
 
-local function copy(v)
-    if type(v) ~= "table" then return v end
-    local o = {}
-    for k, x in pairs(v) do o[k] = copy(x) end
-    return o
-end
-
 local function parse(str)
     if type(str) ~= "string" or str == "" then return nil end
+    if parsed.kinds ~= Modules.customs() then parsed.map, parsed.n, parsed.kinds = {}, 0, Modules.customs() end
     local hit = parsed.map[str]
     if hit == nil then
         local ok, data = pcall(jsonDecode, str)
-        hit = ok and clean(data) or false
+        hit            = ok and clean(data) or false
         if parsed.n >= parsedMax then parsed.map, parsed.n = {}, 0 end
         parsed.map[str], parsed.n = hit, parsed.n + 1
     end
-    return hit and copy(hit) or nil
+    return hit and deepcopy(hit) or nil
 end
 
 local function peek(str)
@@ -385,14 +436,13 @@ local function peek(str)
     return parsed.map[str] or nil
 end
 
-local function round3(v) return math.floor(v * 1000 + 0.5) / 1000 end
-
 local function encodeMoves(moves)
     local out = nil
     for key, mv in pairs(moves or {}) do
-        local m = {s = mv.s and round3(mv.s) or nil, z = mv.z and round3(mv.z) or nil, v = mv.v and round3(mv.v) or nil, off = mv.off or nil, dae = mv.dae,
-                   w = mv.w and round3(mv.w) or nil, h = mv.h and round3(mv.h) or nil, rise = mv.rise and round3(mv.rise) or nil,
-                   depth = mv.depth and round3(mv.depth) or nil, style = mv.style, dir = mv.dir, tex = mv.tex, back = mv.back, stay = mv.stay or nil}
+        local m = {s = mv.s and C.roundTo(mv.s, 1000) or nil, z = mv.z and C.roundTo(mv.z, 1000) or nil, v = mv.v and C.roundTo(mv.v, 1000) or nil, r = mv.r and C.roundTo(mv.r, 10) or nil, off = mv.off or nil, dae = mv.dae,
+                   w = mv.w and C.roundTo(mv.w, 1000) or nil, h = mv.h and C.roundTo(mv.h, 1000) or nil, rise = mv.rise and C.roundTo(mv.rise, 1000) or nil,
+                   depth = mv.depth and C.roundTo(mv.depth, 1000) or nil, sink = mv.sink and C.roundTo(mv.sink, 1000) or nil, style = mv.style, dir = mv.dir, tex = mv.tex,
+                   back = mv.back, stay = mv.stay or nil}
         if next(m) then
             out      = out or {}
             out[key] = m
@@ -403,30 +453,31 @@ end
 
 local function encodeMods(cfg)
     local out = {}
-    for _, k in ipairs(modKeys) do
+    for _, k in ipairs(allKeys()) do
         local m = cfg.mods and cfg.mods[k]
         if m then
             local o    = {on = m.on or nil, dae = m.dae, snap = m.snap, mat = m.mat, shape = m.shape, part = m.part, high = m.high, cap = m.cap, turn = m.turn, skin = m.skin, sides = m.sides,
-                          bay = m.bay, top = m.top, bottom = m.bottom, side = m.side,
+                          only = m.only, bay = m.bay, top = m.top, bottom = m.bottom, side = m.side, hand = m.hand,
                           drop = (m.drop and next(m.drop)) and m.drop or nil, moves = encodeMoves(m.moves)}
-            local keep = m.on or m.dae ~= nil or m.snap == false or m.mat ~= nil or m.shape ~= nil or m.part ~= nil or m.high ~= nil or m.cap or m.turn or m.skin or m.sides or m.bay or m.top or m.bottom or m.side or o.drop
+            local keep = m.on or m.dae ~= nil or m.snap == false or m.mat ~= nil or m.shape ~= nil or m.part ~= nil or m.high ~= nil or m.cap or m.turn or m.skin or m.sides or m.only or m.bay or m.top or m.bottom or m.side or o.drop
+                         or m.hand
                          or o.moves
             if m.pins and #m.pins > 0 then
                 o.pins = {}
                 for i, pin in ipairs(m.pins) do
                     local lift = pin.own and pin.own.lift
-                    o.pins[i]  = {u = round3(pin.u), v = round3(pin.v), z = round3(pin.z), from = pin.from, dae = pin.dae, own = lift and {lift = round3(lift)} or nil}
+                    o.pins[i]  = {u = C.roundTo(pin.u, 1000), v = C.roundTo(pin.v, 1000), z = C.roundTo(pin.z, 1000), from = pin.from, dae = pin.dae, own = lift and {lift = C.roundTo(lift, 1000)} or nil}
                 end
                 keep = true
             end
             for key in pairs(modLimits) do
-                if m[key] then o[key], keep = round3(m[key]), true end
+                if m[key] then o[key], keep = C.roundTo(m[key], 1000), true end
             end
             if m.own and next(m.own) then
                 o.own = {}
                 for slot, e in pairs(m.own) do
                     local q = {dae = e.dae, bay = e.bay, sides = e.sides, top = e.top, side = e.side, bottom = e.bottom}
-                    for _, key in ipairs(ownKeys) do q[key] = e[key] and round3(e[key]) or nil end
+                    for _, key in ipairs(ownKeys) do q[key] = e[key] and C.roundTo(e[key], 1000) or nil end
                     o.own[slot] = q
                 end
                 keep = true
@@ -435,7 +486,7 @@ local function encodeMods(cfg)
                 o.more = {}
                 for i, e in ipairs(m.more) do
                     local q = {dae = e.dae, bay = e.bay}
-                    for _, key in ipairs(moreKeys) do q[key] = e[key] and round3(e[key]) or nil end
+                    for _, key in ipairs(moreKeys) do q[key] = e[key] and C.roundTo(e[key], 1000) or nil end
                     o.more[i] = q
                 end
                 keep = true
@@ -458,10 +509,11 @@ local function encode(cfg)
     if #cfg.floors == 0 and not (cfg.mods and anyMod(cleanMods(cfg))) then return "" end
     local floors = {}
     for _, f in ipairs(cfg.floors) do
-        local o = {style = f.style, dir = (f.style == "quarter") and f.dir or nil, wall = f.wall, dae = f.dae, face = f.face,
-                   at = f.at and round3(f.at) or nil, kind = f.kind, align = f.align, count = f.count, back = f.back}
-        for _, k in ipairs(floorKeys) do o[k] = round3(f[k]) end
-        for _, k in ipairs({"rise", "lead", "tail", "depth"}) do o[k] = f[k] and round3(f[k]) or nil end
+        local o = {style = f.style, dir = (f.style == "quarter") and f.dir or nil, wall = f.wall, tex = f.tex, dae = f.dae, face = f.face,
+                   at = f.at and C.roundTo(f.at, 1000) or nil, kind = f.kind, align = f.align, count = f.count, back = f.back, park = f.park, dark = f.dark, link = f.link,
+                   inWall = f.inWall, inTop = f.inTop, inFloor = f.inFloor}
+        for _, k in ipairs(floorKeys) do o[k] = C.roundTo(f[k], 1000) end
+        for _, k in ipairs({"rise", "lead", "tail", "depth", "sink", "wallGap"}) do o[k] = f[k] and C.roundTo(f[k], 1000) or nil end
         if f.style == "rect" then o.rise = nil end
         o.moves = encodeMoves(f.moves)
         floors[#floors + 1] = o
@@ -474,7 +526,7 @@ local function encode(cfg)
     end
     local out = {floors = floors, faces = faces, walls = next(walls) and walls or nil, off = next(off) and off or nil,
                  mods = encodeMods(cfg), doors = cfg.doors or nil, plain = cfg.plain or nil}
-    for _, k in ipairs(globalKeys) do out[k] = round3(cfg[k]) end
+    for _, k in ipairs(globalKeys) do out[k] = C.roundTo(cfg[k], 1000) end
     return jsonEncode(out)
 end
 
@@ -513,7 +565,7 @@ end
 
 local function newMods()
     local out = {}
-    for _, k in ipairs(modKeys) do out[k] = newMod() end
+    for _, k in ipairs(allKeys()) do out[k] = newMod() end
     return out
 end
 
@@ -589,22 +641,38 @@ local function rowSize(fl)
     return fl.width, fl.height
 end
 
-local function newWin(a, b, lo, fl, idx, own)
-    local w, h  = nil, nil
-    local style = fl.style
+local function fitted(cfg, fl, mv, face)
+    if not (mv and (mv.w or mv.h or mv.dae)) then return mv end
+    local d = mv.dae or fl.dae
+    if not (d and Modules.atlasOf(d) and modAt(cfg, fl.at and "doors" or "windows", face or "right")) then return mv end
+    local o = {}
+    for k, v in pairs(mv) do o[k] = v end
+    local rw, rh = rowSize(fl)
+    local nd     = Modules.variant(d, {w = mv.w or rw, h = mv.h or rh})
+    o.dae        = (nd ~= fl.dae) and nd or nil
+    return o
+end
+
+local function newWin(a, b, lo, fl, idx, own, fit)
+    local w, h        = nil, nil
+    local style, rise = fl.style, nil
     if own and own.dae then w, h = Modules.hole(own.dae) end
-    if w then style = "rect" end
+    if w then style, rise = Modules.shape(own.dae) end
     if own then w, h, style = own.w or w, own.h or h, own.style or style end
     local mine   = own ~= nil and (own.w ~= nil or own.h ~= nil or own.style ~= nil or w ~= nil)
     local rw, rh = rowSize(fl)
     if not w and rw ~= fl.width then w = rw end
     h = h or rh
-    if w then a, b = (a + b) / 2.0 - w / 2.0, (a + b) / 2.0 + w / 2.0 end
+    if fit then
+        a, b = fit((a + b) / 2.0, w or fl.width)
+    elseif w then
+        a, b = (a + b) / 2.0 - w / 2.0, (a + b) / 2.0 + w / 2.0
+    end
     local c = (a + b) / 2.0
-    return {a = a, b = b, c = c, lo = lo, floor = idx, face = fl.face, single = fl.at ~= nil, depth = own and own.depth, tex = own and own.tex,
-            own  = mine or nil,
+    return {a = a, b = b, c = c, lo = lo, floor = idx, face = fl.face, single = fl.at ~= nil, depth = own and own.depth, tex = (own and own.tex) or fl.tex,
+            sink = (own and own.sink) or fl.sink or ((fl.at and not fl.park) and 0.0 or nil), own = mine or nil,
             view = {style = style, width = b - a, dir = own and own.dir or fl.dir, apex = lo + (h or fl.height), floor = lo,
-                    rise = (style ~= "rect") and (own and own.rise or fl.rise) or nil}}
+                    rise = (style ~= "rect") and (own and own.rise or rise or fl.rise) or nil}}
 end
 
 local function samples(win)
@@ -715,7 +783,32 @@ local function depths(cfg)
         out[f]   = on and math.max(limits.depth[1], cfg.sink + back) or cfg.depth
         sink[f]  = on and cfg.sink or 0.0
     end
-    return out, sink
+    return out, sink, back
+end
+
+local function endNeed(cfg, key, dep, sink, back)
+    local need = dep[key]
+    if not modAt(cfg, "windows", key) then return need end
+    local function one(fl, mv)
+        if not Modules.model((mv and mv.dae) or fl.dae or "") then return end
+        local s = (mv and mv.sink) or fl.sink
+        local d = (mv and mv.depth) or fl.depth
+        if s or d then need = math.max(need, d or 0.0, (s or sink[key]) + back) end
+    end
+    for _, fl in ipairs(cfg.floors) do
+        if (not fl.face or fl.face == key) and not fl.park and not fl.at then
+            one(fl, nil)
+            for k, mv in pairs(fl.moves or {}) do
+                if keyFace(k) == key then one(fl, mv) end
+            end
+        end
+    end
+    return need
+end
+
+local function buried(v, z, door)
+    local t = core_terrain.getTerrainHeight(vec3(v.x, v.y, 0))
+    return t ~= nil and t > -1e6 and z < t + (door and -groundTol or winClear)
 end
 
 local function miss(p, fi, why)
@@ -728,15 +821,26 @@ local function hit(p, fi)
     p.hit[fi] = true
 end
 
+local function isEnd(face)
+    return face == "start" or face == "end"
+end
+
 local function plan(cfg, path, w, h, tan, gateAt)
     if not cfg or #path < 2 then return path, w, h, tan, gateAt, nil end
-    local s         = Gate.along(path)
-    local L         = s[#s]
-    local fc        = cfg.faces
-    local dep, sink = depths(cfg)
-    local dS        = (fc.start and not cfg.plain) and math.min(dep.start, endShare * L) or 0.0
-    local dE        = (fc["end"] and not cfg.plain) and math.min(dep["end"], endShare * L) or 0.0
-    local p         = {cfg = cfg, wins = {}, ghosts = {}, dS = dS, dE = dE, depth = dep, sink = sink}
+    local s               = Gate.along(path)
+    local L               = s[#s]
+    local fc              = cfg.faces
+    local dep, sink, back = depths(cfg)
+    local ends            = not (cfg.plain or cfg.lod)
+    local dS              = (fc.start and ends) and math.min(dep.start, endShare * L) or 0.0
+    local dE              = (fc["end"] and ends) and math.min(dep["end"], endShare * L) or 0.0
+    local p               = {cfg = cfg, wins = {}, ghosts = {}, dS = dS, dE = dE, depth = dep, sink = sink, back = back}
+    p.needS               = dS > 0.0 and math.min(endNeed(cfg, "start", dep, sink, back), endShare * L) or 0.0
+    p.needE               = dE > 0.0 and math.min(endNeed(cfg, "end", dep, sink, back), endShare * L) or 0.0
+    if cfg.lod == "far" then
+        p.ends = {}
+        return path, w, h, tan, gateAt, p
+    end
     if not (fc.right or fc.left) then return path, w, h, tan, gateAt, p end
 
     local function blocked(a, b, face)
@@ -749,13 +853,20 @@ local function plan(cfg, path, w, h, tan, gateAt)
         end
         return false
     end
-    local slots = {}
+    local slots  = {}
+    local tracks = {}
     local function make(a, b, fl, fi, face, mv, own)
         if a < 0.0 or b > L or blocked(a, b, face) then return nil end
         local q, _, hd = Gate.sampleAt(path, w, h, tan, s, (a + b) / 2.0)
-        local win      = newWin(a, b, q.z - hd + fl.sill + liftOf(fl, mv), fl, fi, own)
+        local t        = fl.dae and tracks[face]
+        local win      = newWin(a, b, q.z - hd + fl.sill + liftOf(fl, mv), fl, fi, own, t and function(c, wd) return chord(t, c, wd) end)
         if win.a < 0.0 or win.b > L then return nil end
         win.face   = face or win.face
+        if win.face == "right" or win.face == "left" then
+            local ft         = tracks[win.face] or faceTrack(path, w, h, tan, s, (win.face == "right") and -1 or 1)
+            tracks[win.face] = ft
+            win.wide         = interp(ft.s, ft.l, win.b) - interp(ft.s, ft.l, win.a)
+        end
         local over = 0.0
         for _, u in ipairs({a, win.c, b}) do
             local qu = Gate.sampleAt(path, w, h, tan, s, u)
@@ -768,18 +879,51 @@ local function plan(cfg, path, w, h, tan, gateAt)
         return win
     end
     local function hall(win, fl, mv)
-        if not fl.at then return end
+        if not fl.at or fl.park then return end
         local back = (mv and mv.back) or fl.back
         local open = Modules.openDoor((mv and mv.dae) or fl.dae or "")
         if back == "wall" or (not back and not (open and modAt(cfg, "doors", win.face or "right"))) then return end
-        win.depth = (mv and mv.depth) or fl.depth or open or Modules.hallMin
+        win.depth = (mv and mv.depth) or fl.depth or (fl.park and parkDepth) or open or Modules.hallMin
         win.hall  = true
         win.open  = back == "open" or nil
-        win.tex   = (mv and mv.tex) or ((back ~= "open") and ("@" .. Modules.darkMat)) or nil
+        win.tex   = (mv and mv.tex) or fl.tex or ((back ~= "open") and ("@" .. Modules.darkMat)) or nil
+    end
+    local function trackOf(face)
+        tracks[face] = tracks[face] or faceTrack(path, w, h, tan, s, (face == "right") and -1 or 1)
+        return tracks[face]
+    end
+    local function finish(win, fl, mv, read, slot, legacy)
+        win.slot, win.read, win.dae = slot, read, mv and mv.dae
+        win.legacy                  = legacy
+        win.role                    = (fl.park and "park") or (fl.at and "door") or "window"
+        win.flat                    = Modules.flat(win.dae or fl.dae) or nil
+        if fl.park then
+            win.void, win.dark, win.inner = true, fl.dark, fl
+        elseif not win.flat then
+            hall(win, fl, mv)
+            if not win.hall then
+                local face = win.face or "right"
+                local d    = win.depth or fl.depth
+                local m    = Modules.model(win.dae or fl.dae or "")
+                if fl.at then
+                    if win.sink and m and modAt(cfg, "doors", face) then
+                        win.depth = math.max(limits.depth[1], d or 0.0, win.sink + math.max(m.hi.y, 0.0) + (fl.wallGap or limits.wallGap[3]))
+                    end
+                elseif modAt(cfg, "windows", face) and ((win.sink and not d) or (d and m)) then
+                    win.depth = math.max(limits.depth[1], d or 0.0, (win.sink or sink[face]) + back)
+                end
+            end
+        end
+        return win
     end
     local function add(a, b, fl, fi, face)
-        local key      = slotKey(slots, fi, face or "both")
-        local mv       = fl.moves and fl.moves[key]
+        local legacy     = slotKey(slots, fi, face or "both")
+        local read, slot = legacy, legacy
+        if not fl.at then
+            local pos  = (face == "right" or face == "left") and interp(trackOf(face).s, trackOf(face).l, (a + b) / 2.0) or (a + b) / 2.0
+            read, slot = findKey({fl.moves or {}}, face or "both", pos, legacy, math.min(0.5, 0.45 * (fl.width + fl.gap)))
+        end
+        local mv       = fitted(cfg, fl, fl.moves and fl.moves[read], face)
         local win, why = nil, nil
         if mv and (mv.s or mv.z) then win = make(a + (mv.s or 0.0), b + (mv.s or 0.0), fl, fi, face, mv, mv) end
         if win then
@@ -789,8 +933,9 @@ local function plan(cfg, path, w, h, tan, gateAt)
         end
         if mv and mv.off then
             if win and mv.stay then
-                win.slot, win.gone        = key, true
-                p.ghosts[#p.ghosts + 1] = win
+                win.slot, win.read, win.gone = slot, read, true
+                win.legacy                   = legacy
+                p.ghosts[#p.ghosts + 1]      = win
             end
             return
         end
@@ -798,11 +943,8 @@ local function plan(cfg, path, w, h, tan, gateAt)
             if why then miss(p, fi, why) end
             return
         end
-        win.slot, win.dae   = key, mv and mv.dae
-        hall(win, fl, mv)
-        p.wins[#p.wins + 1] = win
+        p.wins[#p.wins + 1] = finish(win, fl, mv, read, slot, legacy)
     end
-    local tracks = {}
     for fi, fl in ipairs(cfg.floors) do
         local onSide = not fl.face or fl.face == "right" or fl.face == "left"
         local function open(f) return fc[f] and (fl.at ~= nil or not cfg.off[f]) end
@@ -833,13 +975,9 @@ local function plan(cfg, path, w, h, tan, gateAt)
             for j, o in ipairs(p.wins) do
                 if j ~= i and not (win.own or o.own) and (not win.face or not o.face or win.face == o.face) and win.a < o.b and o.a < win.b
                    and win.lo < o.view.apex and o.lo < win.view.apex then
-                    local mine = win.home.fl.moves and win.home.fl.moves[win.slot]
+                    local mine = fitted(cfg, win.home.fl, win.home.fl.moves and win.home.fl.moves[win.read], win.home.face)
                     local back = make(win.home.a, win.home.b, win.home.fl, win.floor, win.home.face, nil, mine)
-                    if back then
-                        back.slot, back.dae = win.slot, win.dae
-                        p.wins[i]           = back
-                        hall(back, win.home.fl, mine)
-                    end
+                    if back then p.wins[i] = finish(back, win.home.fl, mine, win.read, win.slot, win.legacy) end
                     break
                 end
             end
@@ -876,6 +1014,12 @@ local function plan(cfg, path, w, h, tan, gateAt)
                 table.sort(grid)
                 crossings(w1, w2, grid, events)
             end
+        end
+    end
+    for _, fl in ipairs(cfg.floors) do
+        if fl.park == "hall" and isEnd(fl.face) then
+            local D = math.min(fl.depth or parkDepth, L)
+            events[#events + 1] = (fl.face == "start") and D or (L - D)
         end
     end
     table.sort(events)
@@ -924,7 +1068,7 @@ end
 local function overrides(cfg)
     local banded = false
     for _, f in ipairs(cfg.floors) do
-        if f.wall then banded = true end
+        if f.wall and not f.at then banded = true end
     end
     local any = banded
     for _, k in ipairs(faceKeys) do
@@ -934,9 +1078,14 @@ local function overrides(cfg)
 end
 
 local function bands(cfg)
-    local fl = {}
-    for _, f in ipairs(cfg.floors) do fl[#fl + 1] = f end
-    table.sort(fl, function(a, b) return a.sill < b.sill end)
+    local fl, was = {}, {}
+    for i, f in ipairs(cfg.floors) do
+        if not f.at then fl[#fl + 1], was[f] = f, i end
+    end
+    table.sort(fl, function(a, b)
+        if a.sill ~= b.sill then return a.sill < b.sill end
+        return was[a] < was[b]
+    end)
     local out, prev = {}, -math.huge
     for k = 1, #fl - 1 do
         local v = math.max(prev, (fl[k].sill + fl[k].height + fl[k + 1].sill) / 2.0)
@@ -971,7 +1120,7 @@ local function uvOf(U, it)
     return {U.curbU(it.a), U.curbFaceV(it.b)}
 end
 
-local function put(p, ctx, face, items, want, tex)
+local function put(p, ctx, face, items, want, tex, plain)
     local function emitKey(key, its)
         if #its < 3 then return end
         ctx.withStyle(key, function()
@@ -982,7 +1131,7 @@ local function put(p, ctx, face, items, want, tex)
     end
     if tex then return emitKey(tex, items) end
     local faceKey = p.useOverrides and p.cfg.walls[face] or nil
-    if not (p.useOverrides and p.banded) then
+    if plain or not (p.useOverrides and p.banded) then
         emitKey(faceKey, items)
         return
     end
@@ -998,12 +1147,6 @@ end
 -- =============================================================================
 -- FACES
 -- =============================================================================
-
-local function horiz(v)
-    local o = vec3(v.x, v.y, 0)
-    if o:length() < 1e-9 then return o end
-    return o:normalized()
-end
 
 local function faceP(st, c, z)
     local b, t = st.bot[c], st.top[c]
@@ -1045,11 +1188,11 @@ local function frameOf(st, nc, i)
     local d   = st.bot[nc] - O
     local top = math.huge
     for ci = 1, nc do top = math.min(top, st.top[ci].z - O.z) end
-    return {O = O, u = horiz(d), w = vec3(d.x, d.y, 0):length(), top = top, s = st.s, i = i}
+    return {O = O, u = C.horiz(d), w = vec3(d.x, d.y, 0):length(), top = top, s = st.s, i = i}
 end
 
 local function frameLerp(A, B, t)
-    return {O = A.O + (B.O - A.O) * t, u = horiz(A.u + (B.u - A.u) * t), w = A.w + (B.w - A.w) * t,
+    return {O = A.O + (B.O - A.O) * t, u = C.horiz(A.u + (B.u - A.u) * t), w = A.w + (B.w - A.w) * t,
             top = A.top + (B.top - A.top) * t, s = A.s + (B.s - A.s) * t}
 end
 
@@ -1069,7 +1212,90 @@ local function mapPt(fr, x, z)
 end
 
 local function tunnelFits(t, fr)
-    return t.x0 >= clearance and t.x1 <= fr.w - clearance and t.zlo >= clearance and t.ztop <= fr.top - clearance
+    return t.x0 >= clearance and t.x1 <= fr.w - clearance and t.zlo >= baseGap and t.ztop <= fr.top - clearance
+end
+
+local function framesOf(p, stations, nc)
+    if p.frames then return p.frames end
+    local F = {}
+    for i = 1, #stations do
+        if not (stations[i].bot[1] and stations[i].bot[nc]) then return nil end
+        F[i] = frameOf(stations[i], nc, i)
+    end
+    p.frames = F
+    return F
+end
+
+local function bentFrames(F)
+    for k = 2, #F do
+        if F[k].u:dot(F[1].u) < 1.0 - 1e-9 then return true end
+    end
+    return false
+end
+
+local function rigidOf(F, face)
+    local from = (face == "start") and F[1] or F[#F]
+    local next = (face == "start") and F[2] or F[#F - 1]
+    local t    = vec3(-from.u.y, from.u.x, 0)
+    if t:dot(next.O - from.O) < 0 then t = -t end
+    return {O = from.O, u = from.u, w = from.w, s = from.s, ds = (face == "start") and t or -t, t = t}
+end
+
+local function rigidDepth(F, r, x0, x1, D)
+    local best = D
+    for _, fr in ipairs(F) do
+        for _, x in ipairs({x0, x1}) do
+            local a   = r.O + r.u * x
+            local det = r.t.x * (-fr.u.y) - r.t.y * (-fr.u.x)
+            if math.abs(det) > 1e-9 then
+                local dx, dy = fr.O.x - a.x, fr.O.y - a.y
+                local d      = (dx * (-fr.u.y) - dy * (-fr.u.x)) / det
+                local xr     = (r.t.x * dy - r.t.y * dx) / det
+                if d > 1e-6 and d < best and (xr < clearance or xr > fr.w - clearance) then best = d end
+            end
+        end
+    end
+    return best
+end
+
+local function parkEnds(p, stations, ctx)
+    if p.ends then return p.ends end
+    p.ends  = {}
+    local F = framesOf(p, stations, ctx.nc)
+    if not F then return p.ends end
+    local cfg        = p.cfg
+    local sMin, sMax = F[1].s, F[#F].s
+    for fi, fl in ipairs(cfg.floors) do
+        if fl.park and isEnd(fl.face) then
+            local from   = (fl.face == "start") and F[1] or F[#F]
+            local u0, u1 = rowRange(fl, 0.0, from.w, cfg.margin)
+            local spans  = rowSpans(fl, u0, u1)
+            if #spans == 0 then miss(p, fi, "no room") end
+            for _, ab in ipairs(spans) do
+                local x0, x1 = u0 + ab[1], u0 + ab[2]
+                local D      = (fl.park == "through") and (sMax - sMin) or math.min(fl.depth or parkDepth, sMax - sMin - nicheBack)
+                local rigid  = fl.park ~= "through" and bentFrames(F) and rigidOf(F, fl.face) or nil
+                if rigid then D = math.max(nicheBack, rigidDepth(F, rigid, u0 + ab[1], u0 + ab[2], D) - nicheBack) end
+                local s0, s1 = sMin, sMin + D
+                if fl.face == "end" then s0, s1 = sMax - D, sMax end
+                local z0, z1 = from.O.z + fl.sill, from.O.z + fl.sill + fl.height
+                local meets  = false
+                for _, e in ipairs(p.ends) do
+                    if (e.face == fl.face or e.through or fl.park == "through") and x0 < e.x1 + clearance and e.x0 < x1 + clearance and z0 < e.z1 + clearance and e.z0 < z1 + clearance then meets = true end
+                end
+                if meets then
+                    miss(p, fi, "overlaps another opening")
+                elseif x0 >= clearance and x1 <= from.w - clearance and fl.sill + fl.height <= from.top - clearance then
+                    p.ends[#p.ends + 1] = {fi = fi, fl = fl, face = fl.face, x0 = x0, x1 = x1, z0 = from.O.z + fl.sill, z1 = from.O.z + fl.sill + fl.height,
+                                           s0 = s0, s1 = s1, through = fl.park == "through", dark = fl.dark, rigid = rigid, inner = fl}
+                    hit(p, fi)
+                else
+                    miss(p, fi, "no room")
+                end
+            end
+        end
+    end
+    return p.ends
 end
 
 local function tunnels(p, stations, ctx)
@@ -1174,7 +1400,7 @@ local function tunnelHit(p, win, stations, reach)
                 local fits = sa >= t.sa + clearance and sb <= t.sb - clearance
                 for i = win.ia, win.ib do
                     local z0 = F[i].O.z
-                    if win.lo < z0 + t.zlo + clearance then fits = false end
+                    if win.lo < z0 + t.zlo + baseGap then fits = false end
                     if into.right and win.hi[i] > z0 + t.top0 - clearance then fits = false end
                     if into.left and win.hi[i] > z0 + t.top1 - clearance then fits = false end
                 end
@@ -1225,7 +1451,7 @@ local function sides(p, stations, ctx)
         if ok then
             local fl    = cfg.floors[win.floor]
             local kind  = fl.kind
-            win.through = not win.face and (kind == "through" or (kind == nil and ((fR and p.depth.right or 0.0) + (fL and p.depth.left or 0.0)) >= tmin - 1e-9))
+            win.through = fl.park == "through" or (not win.face and (kind == "through" or (kind == nil and ((fR and p.depth.right or 0.0) + (fL and p.depth.left or 0.0)) >= tmin - 1e-9)))
             win.cap     = (kind == "niche" or win.hall) and math.max(0.0, tmin - nicheBack) or nil
             win.depth   = win.depth or fl.depth
             if p.tun and #p.tun > 0 then
@@ -1256,10 +1482,14 @@ local function sides(p, stations, ctx)
         while parent[k] ~= k do k = parent[k] end
         return k
     end
+    local function shares(w1, w2)
+        if (not w1.single) ~= (not w2.single) then return false end
+        return w1.through or w2.through or not (w1.face and w2.face) or w1.face == w2.face
+    end
     for a = 1, #kept do
         for b = a + 1, #kept do
             local w1, w2 = kept[a], kept[b]
-            for i = math.max(w1.ia, w2.ia), math.min(w1.ib, w2.ib) do
+            for i = math.max(w1.ia, w2.ia), shares(w1, w2) and math.min(w1.ib, w2.ib) or -1 do
                 if w1.lo <= w2.hi[i] + 1e-9 and w2.lo <= w1.hi[i] + 1e-9 then
                     parent[find(a)] = find(b)
                     break
@@ -1274,6 +1504,12 @@ local function sides(p, stations, ctx)
     for k, win in ipairs(kept) do win.through = compThrough[find(k)] == true and not win.into end
 
     local function facesOf(win)
+        if win.flat then
+            local t = {}
+            if fR and win.face ~= "left" then t[#t + 1] = 1 end
+            if fL and win.face ~= "right" then t[#t + 1] = nc end
+            return t
+        end
         if win.into then
             local t = {}
             if win.intoSides.right then t[#t + 1] = 1 end
@@ -1294,12 +1530,47 @@ local function sides(p, stations, ctx)
     local function covered(win, c)
         if win.single then return false end
         for _, d in ipairs(kept) do
-            if d.single and d.face == faceName[c] and win.a < d.b + doorGap and d.a < win.b + doorGap
+            if d.single and (d.face == faceName[c] or d.through) and win.a < d.b + winGap and d.a < win.b + winGap
                and win.lo < topOf(d) and d.lo < topOf(win) then
                 return true
             end
         end
         return false
+    end
+    local Wmin = math.huge
+    for i = 1, np do
+        local st = stations[i]
+        if st.bot[1] and st.bot[nc] then Wmin = math.min(Wmin, (st.bot[nc] - st.bot[1]):length()) end
+    end
+    local function intoPark(win)
+        local dd    = math.min(win.depth or p.depth[win.face or "right"] or 0.0, win.cap or math.huge)
+        local right = win.face ~= "left"
+        local room  = nil
+        local g     = (win.role == "door") and doorGap or clearance
+        local near  = (win.role == "door") and openGap or winGap
+        for _, d in ipairs(kept) do
+            if d.void and (d.through or d.face == win.face) and win.a < d.b + near and d.a < win.b + near and win.lo < topOf(d) and d.lo < topOf(win) then
+                miss(p, win.floor, "overlaps a parking")
+                return false
+            end
+            if d.void and win.a < d.b + g and d.a < win.b + g and win.lo < topOf(d) and d.lo < topOf(win) then
+                local D = math.min(d.depth or parkDepth, Wmin - nicheBack)
+                if D > Wmin - math.max(dd, nicheBack) - clearance then room = {x = Wmin - D, dark = d.dark, inner = d.inner} end
+            end
+        end
+        local sa, sb = stations[win.ia].s, stations[win.ib].s
+        for _, e in ipairs((p.cfg.floors and parkEnds(p, stations, ctx)) or {}) do
+            local x0 = right and e.x0 or Wmin - e.x1
+            if sa < e.s1 + clearance and e.s0 < sb + clearance and win.lo < e.z1 and e.z0 < topOf(win) and x0 < dd + clearance then
+                room = {x = math.max(x0, 0.0), dark = e.dark, inner = e.fl}
+            end
+        end
+        if room then
+            win.void, win.dark, win.hall, win.open, win.tex, win.cap = true, room.dark, nil, nil, nil, nil
+            win.inner                                                = room.inner
+            win.depth                                                = math.min(room.x + 0.05, Wmin - nicheBack)
+        end
+        return true
     end
     local final = {}
     for _, win in ipairs(kept) do
@@ -1307,12 +1578,30 @@ local function sides(p, stations, ctx)
         for _, c in ipairs(facesOf(win)) do
             for i = win.ia, win.ib do
                 local st = stations[i]
-                if not (st.bot[c] and st.top[c]) or win.lo < st.bot[c].z + clearance or win.hi[i] > st.top[c].z - clearance then
+                if not (st.bot[c] and st.top[c]) or win.lo < st.bot[c].z + baseGap or win.hi[i] > st.top[c].z - clearance then
                     ok = false
                 end
             end
         end
         if not ok then miss(p, win.floor, "too high for the wall") end
+        if ok then
+            for _, c in ipairs(facesOf(win)) do
+                for i = win.ia, win.ib do
+                    if ok and buried(stations[i].bot[c], win.lo, win.role ~= "window") then ok = false end
+                end
+            end
+            if not ok then miss(p, win.floor, "below the ground") end
+        end
+        if ok and win.role ~= "park" and not win.void and not win.flat then ok = intoPark(win) end
+        if ok and win.single then
+            for _, d in ipairs(final) do
+                if ok and d.single and d.floor ~= win.floor and (d.face == win.face or d.through or win.through) and win.a < d.b + openGap and d.a < win.b + openGap
+                   and win.lo < topOf(d) and d.lo < topOf(win) then
+                    ok = false
+                    miss(p, win.floor, "overlaps another opening")
+                end
+            end
+        end
         if ok then
             hit(p, win.floor)
             win.run = {[win.ia] = 0.0}
@@ -1342,11 +1631,29 @@ local function sides(p, stations, ctx)
                     local t   = (B.s - A.s > 1e-9) and math.max(0.0, math.min(1.0, (g.c - A.s) / (B.s - A.s))) or 0.0
                     local pa  = faceP(A, c, g.lo)
                     local pb  = faceP(B, c, g.lo)
-                    local inA = horiz(A.bot[other[c]] - A.bot[c])
-                    local inB = horiz(B.bot[other[c]] - B.bot[c])
-                    p.placed[#p.placed + 1] = {row = cfg.floors[g.floor], origin = pa + (pb - pa) * t, inward = horiz(inA + (inB - inA) * t), face = faceName[c],
-                                               slot = g.slot, fi = g.floor, along = horiz(pb - pa), width = g.view.width, height = g.view.apex - g.lo, gone = true}
+                    local inA = C.horiz(A.bot[other[c]] - A.bot[c])
+                    local inB = C.horiz(B.bot[other[c]] - B.bot[c])
+                    p.placed[#p.placed + 1] = {row = cfg.floors[g.floor], origin = pa + (pb - pa) * t, inward = C.horiz(inA + (inB - inA) * t), face = faceName[c],
+                                               slot = g.slot, read = g.read, legacy = g.legacy, fi = g.floor, along = C.horiz(pb - pa), width = g.wide or g.view.width, height = g.view.apex - g.lo, gone = true}
                 end
+            end
+        end
+    end
+    p.boxes, p.sideWins = {}, final
+    local F             = framesOf(p, stations, nc)
+    if F then
+        local W = math.huge
+        for _, f in ipairs(F) do W = math.min(W, f.w) end
+        p.width = W
+        for _, win in ipairs(final) do
+            if win.void then
+                local top = win.lo
+                for i = win.ia, win.ib do top = math.max(top, win.hi[i]) end
+                local D      = math.min(win.depth or parkDepth, W - nicheBack)
+                local x0, x1 = 0.0, D
+                if win.through then x1 = farSide elseif win.face == "left" then x0, x1 = W - D, farSide end
+                p.boxes[#p.boxes + 1] = {s0 = stations[win.ia].s, s1 = stations[win.ib].s, x0 = x0, x1 = x1, z0 = win.lo, z1 = top, dark = win.dark, face = win.face or "right",
+                                         inner = win.inner}
             end
         end
     end
@@ -1361,7 +1668,11 @@ local function sides(p, stations, ctx)
                 if f == c and not covered(win, c) then wc[#wc + 1] = win end
             end
         end
-        if #wc > 0 or needs(c) then taken[c] = {wins = wc} end
+        local cutting = {}
+        for _, win in ipairs(wc) do
+            if not win.flat then cutting[#cutting + 1] = win end
+        end
+        if #cutting > 0 or needs(c) then taken[c] = {wins = cutting} end
         for _, win in ipairs(wc) do
             local k = win.ia
             while k < win.ib - 1 and stations[k + 1].s < win.c do k = k + 1 end
@@ -1369,11 +1680,11 @@ local function sides(p, stations, ctx)
             local t    = (B.s - A.s > 1e-9) and math.max(0.0, math.min(1.0, (win.c - A.s) / (B.s - A.s))) or 0.0
             local pa   = faceP(A, c, win.lo)
             local pb   = faceP(B, c, win.lo)
-            local inA  = horiz(A.bot[other[c]] - A.bot[c])
-            local inB  = horiz(B.bot[other[c]] - B.bot[c])
+            local inA  = C.horiz(A.bot[other[c]] - A.bot[c])
+            local inB  = C.horiz(B.bot[other[c]] - B.bot[c])
             p.placed[#p.placed + 1] = {row = cfg.floors[win.floor], origin = pa + (pb - pa) * t,
-                                       inward = horiz(inA + (inB - inA) * t), face = faceName[c], slot = win.slot, dae = win.dae, fi = win.floor,
-                                       along = horiz(pb - pa), width = win.view.width, height = win.view.apex - win.lo}
+                                       inward = C.horiz(inA + (inB - inA) * t), face = faceName[c], slot = win.slot, read = win.read, legacy = win.legacy, dae = win.dae, fi = win.floor,
+                                       along = C.horiz(pb - pa), width = win.wide or win.view.width, height = win.view.apex - win.lo, flat = win.flat, sink = win.sink}
         end
     end
 
@@ -1407,6 +1718,7 @@ local function sides(p, stations, ctx)
             if win.depth then g.depth = math.min(g.depth or math.huge, win.depth) end
             g.tex  = g.tex or win.tex
             g.open = g.open or win.open
+            g.void = g.void or win.void
             if win.into then g.into = win.into end
             g.members[#g.members + 1] = win
             for _, i in ipairs({k, k + 1}) do
@@ -1459,7 +1771,7 @@ local function sides(p, stations, ctx)
         return out
     end
     local function base(i) return math.min(stations[i].bot[1].z, stations[i].bot[nc].z) end
-    local function across(st, c) return horiz(st.bot[other[c]] - st.bot[c]) end
+    local function across(st, c) return C.horiz(st.bot[other[c]] - st.bot[c]) end
     local function item(i, c, z, q, da, db)
         local st = stations[i]
         return {p = q or faceP(st, c, z), k = "f", a = st.s + (da or 0.0), b = depthFromTop(st, c, z) + (db or 0.0), r = z - base(i)}
@@ -1497,7 +1809,7 @@ local function sides(p, stations, ctx)
                     if #ca > 0 and #cb > 0 then zipper(ca, cb, tri(c, outward(A))) end
                 end
                 for _, g in ipairs(groups) do
-                    if not g.through or c == 1 then
+                    if (not g.through or c == 1) and not g.void then
                         local function wallQuad(zA, zB, aA, aB, want)
                             local ia, ib = innerPoint(k, c, zA, g), innerPoint(k + 1, c, zB, g)
                             local pa, pb = faceP(A, c, zA), faceP(B, c, zB)
@@ -1554,9 +1866,9 @@ local function sides(p, stations, ctx)
                     end
                 end
                 local st  = stations[i]
-                local fwd = horiz(stations[i + 1].bot[c] - stations[i - 1].bot[c])
+                local fwd = C.horiz(stations[i + 1].bot[c] - stations[i - 1].bot[c])
                 for _, pc in ipairs(pieces) do
-                    if not pc.g.through or c == 1 then
+                    if (not pc.g.through or c == 1) and not pc.g.void then
                         local ca, cb = {}, {}
                         for _, z in ipairs(within(t.bp[i], pc.z0, pc.z1)) do ca[#ca + 1] = item(i, c, z) end
                         local src = pc.g.through and taken[other[c]].bp[i] or t.bp[i]
@@ -1726,6 +2038,19 @@ local function uvAcross(st, nc, X)
     end
 end
 
+local function capAcross(st, nc, X, axis, want)
+    local uvx    = uvAcross(st, nc, X)
+    local lo, hi = math.huge, -math.huge
+    for ci = 1, nc do
+        local x = X(st.top[ci])
+        lo, hi  = math.min(lo, x), math.max(hi, x)
+    end
+    local left   = axis:dot(vec3(-want.y, want.x, 0.0)) >= 0.0
+    local u0, u1 = uvx(left and lo or hi), uvx(left and hi or lo)
+    local s      = (u1 >= u0) and 1.0 or -1.0
+    return function(x) return s * (uvx(x) - u0) end, s
+end
+
 local function ringOf(t)
     local R = {}
     for _, x in ipairs(t.xs) do R[#R + 1] = {x = x, z = t.zlo} end
@@ -1825,7 +2150,7 @@ local function tube(p, ctx, t, key)
     if t.through then return end
     local back, prev = G[#G], G[#G - 1]
     if t.key == "end" then back, prev = G[1], G[2] end
-    local want = horiz(back.O - prev.O) * -1.0
+    local want = C.horiz(back.O - prev.O) * -1.0
     local idx  = {}
     for k = 1, n do idx[k] = k end
     earclip(R, idx, function(a, b, c)
@@ -1848,7 +2173,7 @@ local function plainEnd(p, stations, ctx, idx, sign)
     local want    = ctx.tangents[idx] * sign
     local roadTop = O.z + st.height
     local function X(v) return (v - O):dot(fr.u) end
-    local uvx = uvAcross(st, nc, X)
+    local uvx = capAcross(st, nc, X, fr.u, want)
     local P   = {}
     local function add(x, z, v3)
         P[#P + 1] = {x = x, z = z, v = v3 or mapPt(fr, x, z)}
@@ -1882,22 +2207,28 @@ local function endFace(p, stations, ctx, idx, sign)
     if p.cfg.plain then return plainEnd(p, stations, ctx, idx, sign) end
     local key   = (idx == 1) and "start" or "end"
     local needs = p.useOverrides and (p.banded or p.cfg.walls[key] ~= nil)
+    local mine  = {}
+    for _, e in ipairs(parkEnds(p, stations, ctx)) do
+        if e.face == key or e.through then mine[#mine + 1] = e end
+    end
+    if #mine > 0 then needs = true end
     if not (p.cfg.faces[key] or needs) then return false end
     local nc, st = ctx.nc, stations[idx]
     if not (st.bot[1] and st.bot[nc]) then return false end
     local cfg = p.cfg
-    local D   = (idx == 1) and p.dS or p.dE
+    local D   = (idx == 1) and p.needS or p.needE
+    local D0  = (idx == 1) and p.dS or p.dE
 
     local O       = st.bot[1]
-    local sideU   = horiz(st.bot[nc] - st.bot[1])
+    local sideU   = C.horiz(st.bot[nc] - st.bot[1])
     local want    = ctx.tangents[idx] * sign
-    local inward  = horiz(want) * -1.0
+    local inward  = C.horiz(want) * -1.0
     local roadTop = O.z + st.height
     local function X(v) return (v - O):dot(sideU) end
     local xMax = X(st.bot[nc])
 
-    local uvx  = uvAcross(st, nc, X)
-    local tops = {}
+    local uvx, us = capAcross(st, nc, X, sideU, want)
+    local tops    = {}
     for ci = 1, nc do tops[#tops + 1] = {X(st.top[ci]), st.top[ci].z} end
     table.sort(tops, function(a, b) return a[1] < b[1] end)
     local function topZ(x)
@@ -1915,7 +2246,7 @@ local function endFace(p, stations, ctx, idx, sign)
     local accepted = {}
     local rows     = {}
     for fi, fl in ipairs((cfg.faces[key] and D > 1e-6) and cfg.floors or {}) do
-        if (not fl.face or fl.face == key) and (fl.at or not cfg.off[key]) then rows[#rows + 1] = {fi = fi, fl = fl} end
+        if (not fl.face or fl.face == key) and (fl.at or not cfg.off[key]) and not fl.park then rows[#rows + 1] = {fi = fi, fl = fl} end
     end
     table.sort(rows, function(x, y)
         if (x.fl.at ~= nil) ~= (y.fl.at ~= nil) then return x.fl.at ~= nil end
@@ -1924,14 +2255,14 @@ local function endFace(p, stations, ctx, idx, sign)
     local function try(a, b, fl, fi, mv, own)
         local win = newWin(a, b, O.z + fl.sill + liftOf(fl, mv), fl, fi, own)
         local xs  = samples(win)
-        local ok  = win.a >= clearance and win.b <= xMax - clearance and win.lo >= O.z + clearance
+        local ok  = win.a >= clearance and win.b <= xMax - clearance and win.lo >= O.z + baseGap
         local why = "no room"
         for _, c in ipairs(cfg.skip and cfg.skip[key] or {}) do
             if win.b > c[1] and win.a < c[2] then ok, win.skipped = false, true end
         end
         local over = 0.0
         for _, x in ipairs(xs) do over = math.max(over, hiAt(win, x) - (topZ(x) - clearance)) end
-        if over > 0.0 and win.lo - over >= O.z + clearance then
+        if over > 0.0 and win.lo - over >= O.z + baseGap then
             win.lo, win.view.apex, win.view.floor = win.lo - over, win.view.apex - over, win.view.floor - over
         end
         local top = -math.huge
@@ -1940,7 +2271,13 @@ local function endFace(p, stations, ctx, idx, sign)
             top      = math.max(top, hz)
             if hz > topZ(x) - clearance then ok = false end
         end
+        for _, x in ipairs(xs) do
+            if ok and buried(O + sideU * x, win.lo, fl.at ~= nil) then ok, why = false, "below the ground" end
+        end
         local near = {}
+        for _, e in ipairs(mine) do
+            if ok and win.a < e.x1 + doorGap and e.x0 < win.b + doorGap and win.lo < e.z1 and e.z0 < top then ok, why = false, "overlaps another opening" end
+        end
         for _, o in ipairs(accepted) do
             local g = (o.win.single and not win.single) and doorGap or 0.0
             if ok and win.a < o.win.b + g and o.win.a < win.b + g and win.lo < o.top and o.win.lo < top then
@@ -1962,12 +2299,17 @@ local function endFace(p, stations, ctx, idx, sign)
         local fi, fl = rw.fi, rw.fl
         local u0, u1 = rowRange(fl, 0.0, xMax, cfg.margin)
         for _, ab in ipairs(rowSpans(fl, u0, u1)) do
-            local slot = slotKey(slots, fi, key)
-            local mv   = fl.moves and fl.moves[slot]
+            local slot   = slotKey(slots, fi, key)
+            local read   = slot
+            local legacy = slot
+            if not fl.at then read, slot = findKey({fl.moves or {}}, key, u0 + (ab[1] + ab[2]) / 2.0, slot, math.min(0.5, 0.45 * (fl.width + fl.gap))) end
+            local mv     = fitted(cfg, fl, fl.moves and fl.moves[read], key)
+            local flat   = Modules.flat((mv and mv.dae) or fl.dae) or nil
             if mv and mv.off and mv.stay then
-                local g        = newWin(u0 + ab[1] + (mv.s or 0.0), u0 + ab[2] + (mv.s or 0.0), O.z + fl.sill + liftOf(fl, mv), fl, fi, mv)
-                g.slot, g.gone = slot, true
-                ghosts[#ghosts + 1] = {win = g}
+                local g                = newWin(u0 + ab[1] + (mv.s or 0.0), u0 + ab[2] + (mv.s or 0.0), O.z + fl.sill + liftOf(fl, mv), fl, fi, mv)
+                g.slot, g.read, g.gone = slot, read, true
+                g.legacy               = legacy
+                ghosts[#ghosts + 1]    = {win = g}
             elseif not (mv and mv.off) then
                 local a, b     = u0 + ab[1], u0 + ab[2]
                 local hit, why = nil, nil
@@ -1975,8 +2317,10 @@ local function endFace(p, stations, ctx, idx, sign)
                 if not hit then hit, why = try(a, b, fl, fi, nil, mv) end
                 if why then miss(p, fi, why) end
                 if hit then
-                    hit.win.slot, hit.win.dae = slot, mv and mv.dae
-                    accepted[#accepted + 1]   = hit
+                    hit.win.slot, hit.win.read = slot, read
+                    hit.win.legacy             = legacy
+                    hit.win.dae, hit.win.flat  = mv and mv.dae, flat
+                    accepted[#accepted + 1]    = hit
                 end
                 for _, acc in ipairs(accepted) do
                     if acc.win.touch and acc.win.slot then
@@ -1987,12 +2331,26 @@ local function endFace(p, stations, ctx, idx, sign)
             end
         end
     end
+    local cutting = {}
+    for _, acc in ipairs(accepted) do
+        if acc.win.flat then
+            hit(p, acc.win.floor)
+            ghosts[#ghosts + 1] = acc
+        else
+            cutting[#cutting + 1] = acc
+        end
+    end
+    accepted = cutting
     p.placed = p.placed or {}
     for _, g in ipairs(ghosts) do
         local xc = (g.win.a + g.win.b) / 2.0
         p.placed[#p.placed + 1] = {row = cfg.floors[g.win.floor], origin = vec3(O.x + sideU.x * xc, O.y + sideU.y * xc, g.win.lo),
-                                   inward = inward, face = key, slot = g.win.slot, fi = g.win.floor, along = sideU,
+                                   inward = inward, face = key, slot = g.win.slot, read = g.win.read, legacy = g.win.legacy, fi = g.win.floor, along = sideU,
                                    width = g.win.view.width, height = g.win.view.apex - g.win.lo, gone = true}
+        if g.win.flat then
+            local e               = p.placed[#p.placed]
+            e.dae, e.flat, e.gone = g.win.dae, true, nil
+        end
     end
     if #accepted == 0 and not needs then return false end
 
@@ -2017,7 +2375,7 @@ local function endFace(p, stations, ctx, idx, sign)
             t        = (ci - P0):dot(inward)
             ok       = t > prevT - 1e-9
                        and (xs0 - xc) - e >= -hw + clearance and (xs1 - xc) - e <= hw - clearance
-                       and z0 >= math.max(si.bot[1].z, si.bot[nc].z) + clearance
+                       and z0 >= math.max(si.bot[1].z, si.bot[nc].z) + baseGap
                        and z1 <= math.min(si.top[1].z, si.top[nc].z) - clearance
         end
         if not ok then
@@ -2033,7 +2391,46 @@ local function endFace(p, stations, ctx, idx, sign)
         if not needs then return false end
         accepted = {}
     end
-    for _, a in ipairs(accepted) do hit(p, a.win.floor) end
+    local s0 = st.s
+    local function nearSide(win, d)
+        for _, o in ipairs(p.sideWins or {}) do
+            local top, oTop = win.lo, o.lo
+            for k = o.ia, o.ib do oTop = math.max(oTop, o.hi[k]) end
+            for _, x in ipairs(samples(win)) do top = math.max(top, hiAt(win, x)) end
+            local by = o.b > s0 - d - clearance
+            if idx == 1 then by = o.a < s0 + d + clearance end
+            if by and o.lo < top and win.lo < oTop then
+                local od = o.void and xMax or (o.depth or p.depth[o.face or "right"] or 0.0) + clearance
+                local rR = (o.through or o.face ~= "left") and win.a < od
+                local rL = (o.through or o.face ~= "right") and win.b > xMax - od
+                if rR or rL then return true end
+            end
+        end
+        return false
+    end
+    local fits = {}
+    for _, a in ipairs(accepted) do
+        local win, fl = a.win, cfg.floors[a.win.floor]
+        local m       = Modules.model(win.dae or fl.dae or "")
+        local need, d = 0.0, D
+        if fl.at then
+            if m and modAt(cfg, "doors", key) then need = (win.sink or 0.0) + math.max(m.hi.y, 0.0) end
+        elseif m and modAt(cfg, "windows", key) then
+            local own = win.depth or fl.depth
+            need      = (win.sink or p.sink[key]) + p.back
+            d         = (win.sink or own) and math.max(own or 0.0, need) or p.depth[key]
+        end
+        d = math.min(d, D)
+        if need > D + 1e-6 then
+            miss(p, win.floor, "no room")
+        elseif d > D0 + 1e-6 and nearSide(win, d) then
+            miss(p, win.floor, "overlaps another opening")
+        else
+            a.deep, fits[#fits + 1] = d, a
+            hit(p, win.floor)
+        end
+    end
+    accepted = fits
 
     local P = {}
     local function add(x, z, v3)
@@ -2050,21 +2447,29 @@ local function endFace(p, stations, ctx, idx, sign)
     for _, a in ipairs(accepted) do
         local xc = (a.win.a + a.win.b) / 2.0
         p.placed[#p.placed + 1] = {row = cfg.floors[a.win.floor], origin = vec3(O.x + sideU.x * xc, O.y + sideU.y * xc, a.win.lo),
-                                   inward = inward, face = key, slot = a.win.slot, dae = a.win.dae, fi = a.win.floor, along = sideU,
-                                   width = a.win.view.width, height = a.win.view.apex - a.win.lo}
+                                   inward = inward, face = key, slot = a.win.slot, read = a.win.read, legacy = a.win.legacy, dae = a.win.dae, fi = a.win.floor, along = sideU,
+                                   width = a.win.view.width, height = a.win.view.apex - a.win.lo, sink = a.win.sink}
     end
 
-    local holes = {}
+    local holes, deep = {}, {}
     for _, a in ipairs(accepted) do
         local ring = {}
         for _, x in ipairs(a.xs) do ring[#ring + 1] = add(x, a.win.lo) end
         for k = #a.xs, 1, -1 do ring[#ring + 1] = add(a.xs[k], hiAt(a.win, a.xs[k])) end
         holes[#holes + 1] = ring
+        deep[#holes]      = a.deep
+    end
+    local mouths = {}
+    for _, e in ipairs(mine) do
+        mouths[#mouths + 1] = {add(e.x0, e.z0), add(e.x1, e.z0), add(e.x1, e.z1), add(e.x0, e.z1)}
+        local xc = (e.x0 + e.x1) / 2.0
+        p.placed[#p.placed + 1] = {row = e.fl, origin = vec3(O.x + sideU.x * xc, O.y + sideU.y * xc, e.z0), inward = inward, face = key, slot = key .. "|1",
+                                   dae = e.fl.dae, fi = e.fi, along = sideU, width = e.x1 - e.x0, height = e.z1 - e.z0}
     end
 
     local base = math.min(st.bot[1].z, st.bot[nc].z)
     local function citem(q, v3, da, db)
-        return {p = v3 or q.v, k = "c", a = uvx(q.x) + (da or 0.0), b = q.z - roadTop - (db or 0.0), r = q.z - base}
+        return {p = v3 or q.v, k = "c", a = uvx(q.x) + us * (da or 0.0), b = q.z - roadTop - (db or 0.0), r = q.z - base}
     end
     local holeCopies = {}
     for k, h in ipairs(holes) do
@@ -2072,13 +2477,15 @@ local function endFace(p, stations, ctx, idx, sign)
         for j, v in ipairs(h) do c[j] = v end
         holeCopies[k] = c
     end
+    for _, h in ipairs(mouths) do holeCopies[#holeCopies + 1] = h end
     local okTri = triangulate(P, outer, holeCopies, function(a, b, c)
         put(p, ctx, key, {citem(P[a]), citem(P[b]), citem(P[c])}, want)
     end)
     if not okTri then return false end
 
-    for _, ring in ipairs(holes) do
-        local n = #ring
+    for r, ring in ipairs(holes) do
+        local n  = #ring
+        local Dr = deep[r]
         for k = 1, n do
             local a, b   = P[ring[k]], P[ring[k % n + 1]]
             local dx, dz = b.x - a.x, b.z - a.z
@@ -2086,17 +2493,320 @@ local function endFace(p, stations, ctx, idx, sign)
             if len > 1e-9 then
                 local nx, nz = -dz / len, dx / len
                 local nw     = sideU * nx + vec3(0, 0, nz)
-                local ai, bi = a.v + inward * D, b.v + inward * D
+                local ai, bi = a.v + inward * Dr, b.v + inward * Dr
                 local flat   = math.abs(dx) >= math.abs(dz)
-                local da, db = flat and 0.0 or D, flat and D or 0.0
+                local da, db = flat and 0.0 or Dr, flat and Dr or 0.0
                 put(p, ctx, key, {citem(a), citem(b), citem(b, bi, da, db), citem(a, ai, da, db)}, nw)
             end
         end
         earclip(P, ring, function(a, b, c)
-            put(p, ctx, key, {citem(P[a], P[a].v + inward * D), citem(P[b], P[b].v + inward * D), citem(P[c], P[c].v + inward * D)}, want)
+            put(p, ctx, key, {citem(P[a], P[a].v + inward * Dr), citem(P[b], P[b].v + inward * Dr), citem(P[c], P[c].v + inward * Dr)}, want)
         end)
     end
     return true
+end
+
+local function voids(p, stations, ctx)
+    if not p or p.cfg.plain then return end
+    local list = {}
+    for _, b in ipairs(p.boxes or {}) do list[#list + 1] = b end
+    for _, e in ipairs(p.ends or {}) do list[#list + 1] = e end
+    if #list == 0 then return end
+    local F = framesOf(p, stations, ctx.nc)
+    if not F then return end
+    local W = p.width
+    if not W then
+        W = math.huge
+        for _, f in ipairs(F) do W = math.min(W, f.w) end
+    end
+    local sMin, sMax = F[1].s, F[#F].s
+    local bent       = false
+    for k = 2, #F do bent = bent or F[k].u:dot(F[1].u) < 1.0 - 1e-9 end
+    local function uniq(t)
+        table.sort(t)
+        local o = {}
+        for _, v in ipairs(t) do
+            if #o == 0 or v - o[#o] > 1e-6 then o[#o + 1] = v end
+        end
+        return o
+    end
+    local lo, hi  = math.huge, -math.huge
+    local S, X, Z = {}, {}, {}
+    for _, b in ipairs(list) do
+        lo, hi = math.min(lo, b.s0), math.max(hi, b.s1)
+        for _, q in ipairs({{S, b.s0}, {S, b.s1}, {X, b.x0}, {X, b.x1}, {Z, b.z0}, {Z, b.z1}}) do q[1][#q[1] + 1] = q[2] end
+    end
+    for _, st in ipairs(stations) do
+        if st.s > lo + 1e-6 and st.s < hi - 1e-6 then S[#S + 1] = st.s end
+    end
+    S, X, Z = uniq(S), uniq(X), uniq(Z)
+    local function real(x) return (x >= farSide) and W or x end
+    local function hits(b, win)
+        local r, D = b.rigid, b.s1 - b.s0
+        local top  = win.lo
+        for i = win.ia, win.ib do top = math.max(top, win.hi[i]) end
+        if top < b.z0 or win.lo > b.z1 then return false end
+        local dd = win.void and 0.0 or (win.depth or p.depth[win.face or "right"] or 0.0)
+        for i = win.ia, win.ib do
+            local fr = F[i]
+            for _, k in ipairs({0.0, 0.5, 1.0}) do
+                local x = (win.face == "left") and (fr.w - dd * k) or (dd * k)
+                local q = fr.O + fr.u * x - r.O
+                local a = vec3(q.x, q.y, 0):dot(r.u)
+                local d = vec3(q.x, q.y, 0):dot(r.t)
+                if a > b.x0 - clearance and a < b.x1 + clearance and d > -clearance and d < D + clearance then return true end
+            end
+        end
+        return false
+    end
+    local rigid = {}
+    for _, b in ipairs(list) do
+        if b.rigid then
+            local alone = true
+            for _, o in ipairs(list) do
+                if o ~= b and o.s0 < b.s1 + clearance and b.s0 < o.s1 + clearance and o.x0 < b.x1 + clearance and b.x0 < real(o.x1) + clearance
+                   and o.z0 < b.z1 + clearance and b.z0 < o.z1 + clearance then
+                    alone = false
+                end
+            end
+            for _, win in ipairs(p.sideWins or {}) do
+                if alone and hits(b, win) then alone = false end
+            end
+            if alone then rigid[b] = b.rigid end
+        end
+    end
+    local ns, nx, nz = #S - 1, #X - 1, #Z - 1
+    local owner      = {}
+    local function cell(i, j, k)
+        if i < 1 or i > ns or j < 1 or j > nx or k < 1 or k > nz then return nil end
+        local key = (i * (nx + 2) + j) * (nz + 2) + k
+        local v   = owner[key]
+        if v == nil then
+            v                = false
+            local sm, xm, zm = (S[i] + S[i + 1]) / 2.0, (real(X[j]) + real(X[j + 1])) / 2.0, (Z[k] + Z[k + 1]) / 2.0
+            for _, b in ipairs(list) do
+                if sm > b.s0 and sm < b.s1 and xm > b.x0 and xm < real(b.x1) and zm > b.z0 and zm < b.z1 then
+                    v = b
+                    break
+                end
+            end
+            owner[key] = v
+        end
+        return v or nil
+    end
+    local planes, order = {}, {}
+    local function add(axis, idx, sign, air, u, v)
+        local own = air.inner and air.inner[(axis ~= "z" and "inWall") or (sign > 0 and "inFloor") or "inTop"]
+        local tex = own or (air.dark and ("@" .. Modules.darkMat)) or nil
+        local key = axis .. "|" .. idx .. "|" .. sign .. "|" .. tostring(tex) .. "|" .. air.face .. (rigid[air] and "|rigid" or "")
+        local pl  = planes[key]
+        if not pl then
+            pl                = {axis = axis, idx = idx, sign = sign, tex = tex, face = air.face, rects = {}, rigid = rigid[air]}
+            planes[key]       = pl
+            order[#order + 1] = key
+        end
+        pl.rects[#pl.rects + 1] = {u, v}
+    end
+    local function between(axis, idx, a, b, u, v)
+        if (a ~= nil) == (b ~= nil) then return end
+        add(axis, idx, b and 1 or -1, a or b, u, v)
+    end
+    for i = 1, #S do
+        if not ((i == 1 and S[i] <= sMin + 1e-6) or (i == #S and S[i] >= sMax - 1e-6)) then
+            for j = 1, nx do
+                for k = 1, nz do between("s", i, cell(i - 1, j, k), cell(i, j, k), j, k) end
+            end
+        end
+    end
+    for j = 1, #X do
+        if X[j] > 1e-6 and X[j] < farSide then
+            for i = 1, ns do
+                for k = 1, nz do between("x", j, cell(i, j - 1, k), cell(i, j, k), i, k) end
+            end
+        end
+    end
+    for k = 1, #Z do
+        for i = 1, ns do
+            for j = 1, nx do between("z", k, cell(i, j, k - 1), cell(i, j, k), i, j) end
+        end
+    end
+    local U  = {s = X, x = S, z = S}
+    local V  = {s = Z, x = Z, z = X}
+    local up = vec3(0, 0, 1)
+    local function frameAt(sv)
+        local k = 1
+        while k < #F - 1 and F[k + 1].s < sv do k = k + 1 end
+        return frameAtS(F, sv), C.horiz(F[k + 1].O - F[k].O)
+    end
+    local function seam(pl, u, du)
+        if pl.axis == "s" then return du == 0 and (U.s[u] <= 1e-6 or U.s[u] >= farSide) end
+        return du == 0 and (U[pl.axis][u] <= sMin + 1e-6 or U[pl.axis][u] >= sMax - 1e-6)
+    end
+    for _, key in ipairs(order) do
+        local pl         = planes[key]
+        local us, vs     = U[pl.axis], V[pl.axis]
+        local edges, out = {}, {}
+        local seq, ks    = {}, {}
+        local function vk(u, v) return u * 100000 + v end
+        local function push(a, b)
+            local back = edges[vk(b[1], b[2]) .. ">" .. vk(a[1], a[2])]
+            if back then
+                edges[vk(b[1], b[2]) .. ">" .. vk(a[1], a[2])] = nil
+            else
+                local key     = vk(a[1], a[2]) .. ">" .. vk(b[1], b[2])
+                edges[key]    = {a, b}
+                seq[#seq + 1] = key
+            end
+        end
+        for _, r in ipairs(pl.rects) do
+            local u, v = r[1], r[2]
+            push({u, v}, {u + 1, v})
+            push({u + 1, v}, {u + 1, v + 1})
+            push({u + 1, v + 1}, {u, v + 1})
+            push({u, v + 1}, {u, v})
+        end
+        for _, key in ipairs(seq) do
+            local e = edges[key]
+            if e then
+                local k = vk(e[1][1], e[1][2])
+                if not out[k] then
+                    out[k]      = {}
+                    ks[#ks + 1] = k
+                end
+                table.insert(out[k], e)
+            end
+        end
+        local loops = {}
+        local function take(k, din)
+            local list = out[k]
+            if not list or #list == 0 then return nil end
+            local best, bi = nil, nil
+            for n, e in ipairs(list) do
+                local d     = {e[2][1] - e[1][1], e[2][2] - e[1][2]}
+                local score = 1
+                if din then
+                    local cr = din[1] * d[2] - din[2] * d[1]
+                    score    = (cr > 0) and 3 or ((cr == 0) and 2 or 1)
+                end
+                if not best or score > best then best, bi = score, n end
+            end
+            return table.remove(list, bi)
+        end
+        for _, k0 in ipairs(ks) do
+            local list = out[k0]
+            while #list > 0 do
+                local loop, e = {}, take(k0, nil)
+                local guard   = 0
+                while e and guard < 100000 do
+                    guard           = guard + 1
+                    loop[#loop + 1] = e
+                    local din       = {e[2][1] - e[1][1], e[2][2] - e[1][2]}
+                    local nk        = vk(e[2][1], e[2][2])
+                    if nk == k0 then break end
+                    e = take(nk, din)
+                end
+                loops[#loops + 1] = loop
+            end
+        end
+        local polys = {}
+        for _, loop in ipairs(loops) do
+            local pts = {}
+            local n   = #loop
+            for m = 1, n do
+                local e, prev  = loop[m], loop[(m - 2) % n + 1]
+                local d0       = {e[1][1] - prev[1][1], e[1][2] - prev[1][2]}
+                local d1       = {e[2][1] - e[1][1], e[2][2] - e[1][2]}
+                local straight = d0[1] * d1[2] - d0[2] * d1[1] == 0
+                if not (straight and seam(pl, e[1][1], d1[1])) then pts[#pts + 1] = e[1] end
+            end
+            local area = 0.0
+            for m = 1, #pts do
+                local a, b = pts[m], pts[m % #pts + 1]
+                area       = area + real(us[a[1]]) * real(vs[b[2]]) - real(us[b[1]]) * real(vs[a[2]])
+            end
+            polys[#polys + 1] = {pts = pts, area = area}
+        end
+        local P = {}
+        local function pIndex(q)
+            P[#P + 1] = {x = real(us[q[1]]), z = real(vs[q[2]]), fs = us[q[1]] >= farSide, fz = vs[q[2]] >= farSide}
+            return #P
+        end
+        local r = pl.rigid
+        local function world(q)
+            if r then
+                local sv, x, z = q.x, q.z, Z[pl.idx]
+                if pl.axis == "s" then sv, x, z = S[pl.idx], q.x, q.z elseif pl.axis == "x" then x, z = X[pl.idx], q.z end
+                local h = r.O + r.u * x + r.ds * (sv - r.s)
+                return vec3(h.x, h.y, z)
+            end
+            if pl.axis == "s" then
+                local fr = frameAtS(F, S[pl.idx])
+                return mapPt(fr, q.fs and fr.w or q.x, q.z)
+            elseif pl.axis == "x" then
+                return mapPt(frameAtS(F, q.x), X[pl.idx], q.z)
+            end
+            local fr = frameAtS(F, q.x)
+            return mapPt(fr, q.fz and fr.w or q.z, Z[pl.idx])
+        end
+        local function emit(a, b, c)
+            local items, cs = {}, 0.0
+            for m, q in ipairs({P[a], P[b], P[c]}) do
+                local w  = world(q)
+                items[m] = (pl.axis == "z") and {p = w, k = "f", a = q.x, b = q.z, r = 0.0} or {p = w, k = "f", a = q.x, b = -q.z, r = 0.0}
+                cs       = cs + q.x
+            end
+            local want
+            if r and pl.axis ~= "z" then
+                want = ((pl.axis == "s") and r.ds or r.u) * pl.sign
+            elseif pl.axis == "s" then
+                local _, t = frameAt(S[pl.idx])
+                want       = t * pl.sign
+            elseif pl.axis == "x" then
+                want = frameAtS(F, cs / 3.0).u * pl.sign
+            else
+                want = up * pl.sign
+            end
+            put(p, ctx, pl.face, items, want, pl.tex, true)
+        end
+        local outer, holes = {}, {}
+        for _, poly in ipairs(polys) do
+            if poly.area > 0 then outer[#outer + 1] = poly else holes[#holes + 1] = poly end
+        end
+        local done = r ~= nil or not (bent and pl.axis ~= "s")
+        for _, o in ipairs(done and outer or {}) do
+            local ring = {}
+            for _, q in ipairs(o.pts) do ring[#ring + 1] = pIndex(q) end
+            local hs = {}
+            for _, h in ipairs(holes) do
+                if not h.used then
+                    local q      = h.pts[1]
+                    local x, z   = real(us[q[1]]), real(vs[q[2]])
+                    local inside = false
+                    for m = 1, #o.pts do
+                        local a, b           = o.pts[m], o.pts[m % #o.pts + 1]
+                        local ax, az, bx, bz = real(us[a[1]]), real(vs[a[2]]), real(us[b[1]]), real(vs[b[2]])
+                        if (az > z) ~= (bz > z) and x < ax + (bx - ax) * (z - az) / (bz - az) then inside = not inside end
+                    end
+                    if inside then
+                        h.used      = true
+                        local hr    = {}
+                        for m = #h.pts, 1, -1 do hr[#hr + 1] = pIndex(h.pts[m]) end
+                        hs[#hs + 1] = hr
+                    end
+                end
+            end
+            if not triangulate(P, ring, hs, emit) then done = false end
+        end
+        if not done then
+            P = {}
+            for _, r in ipairs(pl.rects) do
+                local a, b = pIndex({r[1], r[2]}), pIndex({r[1] + 1, r[2]})
+                local c, d = pIndex({r[1] + 1, r[2] + 1}), pIndex({r[1], r[2] + 1})
+                emit(a, b, c)
+                emit(a, c, d)
+            end
+        end
+    end
 end
 
 -- =============================================================================
@@ -2119,33 +2829,40 @@ end
 -- PUBLIC API
 -- =============================================================================
 
-M.modKeys   = modKeys
+M.allKeys   = allKeys
 M.modLimits = modLimits
 M.modOf     = modOf
 M.modAt     = modAt
+M.faceP     = faceP
 M.modValue  = modValue
 M.roofOf    = roofOf
 M.newMods   = newMods
 M.cleanMod  = cleanMod
-M.styles    = styles
-M.kinds     = kinds
+M.isEnd     = isEnd
 M.faceKeys  = faceKeys
 M.limits    = limits
+M.parkDepth = parkDepth
+M.depths    = depths
 M.parse     = parse
 M.peek      = peek
 M.encode    = encode
 M.clean     = clean
 M.newFloor  = newFloor
 M.fits      = fits
+M.findKey   = findKey
 M.lowers    = lowers
 M.room      = room
 M.above     = above
 M.below     = below
 M.newConfig = newConfig
 M.plan      = plan
+M.rowRange  = rowRange
+M.rowSpans  = rowSpans
+M.triFill   = triangulate
 M.rowSize   = rowSize
 M.sides     = sides
 M.endFace   = endFace
+M.voids     = voids
 M.report    = report
 M.reportOf  = reportOf
 

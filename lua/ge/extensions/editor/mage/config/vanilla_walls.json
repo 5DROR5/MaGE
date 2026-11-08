@@ -1,0 +1,809 @@
+{
+  "version": 1,
+  "materials": {
+    "brick_painted": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/t_brick_white_paint_01/t_brick_white_paint_01_b.color.png",
+      "sizes": [
+        [1.33, 1.33],
+        [2.0, 2.0],
+        [4.0, 4.0]
+      ]
+    },
+    "brick_plain": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/brick_plain/t_bricks_red_01_b.color.png",
+      "sizes": [
+        [2.0, 2.0],
+        [2.56, 2.56],
+        [4.0, 4.0]
+      ]
+    },
+    "canal": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/trim/concrete/canal/t_canal_b.color.png",
+      "sizes": [
+        [39.18, 20.08]
+      ]
+    },
+    "cladding_zinc": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/metal/cladding_zinc/t_metal_cladded_zinc_b.color.png",
+      "sizes": [
+        [2.75, 1.37],
+        [2.0, 2.0],
+        [3.99, 3.99]
+      ]
+    },
+    "concrete_plain": {
+      "src": "/art/shapes/objects/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/concrete_plain/t_concrete_plain_b.color.png",
+      "sizes": [
+        [4.01, 1.0],
+        [7.51, 1.76],
+        [14.34, 1.79]
+      ]
+    },
+    "concrete_precast1": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/concrete_precast1/t_concrete_precast_01_b.color.png",
+      "sizes": [
+        [2.0, 4.0],
+        [3.33, 6.67],
+        [4.0, 8.0]
+      ]
+    },
+    "corrugated_modern": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/corrugated_modern/t_metal_corrugated_01_b.color.png",
+      "sizes": [
+        [0.77, 0.76, 90],
+        [0.97, 0.97],
+        [1.02, 1.0, 90]
+      ]
+    },
+    "corrugation": {
+      "src": "/levels/west_coast_usa/art/shapes/objects/main.materials.json",
+      "img": "/assets/materials/tileable/metal/corrugation/t_corrugation_b.color.png",
+      "sizes": [
+        [6.67, 6.67]
+      ]
+    },
+    "eca_bld_bricks": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/eca_bld_bricks/eca_bld_bricks_d.dds",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "eca_bld_bricks_painted": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/eca_bld_bricks_painted/eca_bld_bricks_painted_d.dds",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "eca_bld_cleanmetal": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/metal/italy_corrugated_metal/null.dds",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "eca_bld_concrete": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/eca_bld_concrete/eca_bld_concrete_d.dds",
+      "sizes": [
+        [0.5, 0.5],
+        [1.0, 1.0],
+        [2.0, 2.0]
+      ]
+    },
+    "eca_bld_concrete_01": {
+      "src": "/levels/Utah/art/shapes/buildings/eca/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/eca_bld_concrete_01/eca_bld_concrete_01_d.dds",
+      "sizes": [
+        [3.89, 3.89]
+      ]
+    },
+    "eca_bld_metal_01_white": {
+      "src": "/levels/Utah/art/shapes/buildings/eca/main.materials.json",
+      "img": "/assets/materials/tileable/metal/eca_bld_metal_01_white/eca_bld_metal_01_d_white.dds",
+      "sizes": [
+        [1.39, 1.34]
+      ]
+    },
+    "eca_bld_metal_painted": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/eca_bld_metal_painted/eca_bld_metal_painted_d.dds",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "eca_bld_moderncorrugated_tin": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/moderncorrugated_tin/eca_bld_moderncorrugated_tin_d.dds",
+      "sizes": [
+        [0.65, 0.66]
+      ]
+    },
+    "eca_bld_moderncorrugated_tin_grey": {
+      "src": "/levels/Utah/art/shapes/buildings/eca/main.materials.json",
+      "img": "/assets/materials/tileable/metal/moderncorrugated_tin/eca_bld_moderncorrugated_tin_d.dds",
+      "sizes": [
+        [0.8, 0.68]
+      ]
+    },
+    "eca_bld_moderncorrugated_tin_white": {
+      "src": "/levels/Utah/art/shapes/buildings/eca/main.materials.json",
+      "img": "/assets/materials/tileable/metal/moderncorrugated_tin/eca_bld_moderncorrugated_tin_d.dds",
+      "sizes": [
+        [2.51, 2.0, 90]
+      ]
+    },
+    "eca_bld_stone_clean": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/stone/eca_bld_stone_clean/eca_bld_stone_clean_d.dds",
+      "sizes": [
+        [1.55, 0.87, 90]
+      ]
+    },
+    "eca_bld_wood": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/wood/eca_bld_wood/eca_bld_wood_d.dds",
+      "sizes": [
+        [1.0, 1.0],
+        [1.0, 1.0, 90],
+        [1.3, 1.29]
+      ]
+    },
+    "eca_bld_woodcladding_new": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/wood/eca_bld_woodcladding_new/eca_bld_woodcladding_new_d.dds",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "eca_plastic_rough": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/plastic/eca_plastic_rough/eca_plastic_rough_d.dds",
+      "sizes": [
+        [1.0, 1.01]
+      ]
+    },
+    "highrise_brick": {
+      "mat": "highrise",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/atlas/highrise/t_highrise_b.color.png",
+      "cell": [0, 0.875, 1, 1],
+      "group": "facades",
+      "bays": 5,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_curtain": {
+      "mat": "highrise",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/atlas/highrise/t_highrise_b.color.png",
+      "cell": [0, 0, 1, 0.125],
+      "group": "facades",
+      "bays": 5,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_glass": {
+      "mat": "highrise",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/atlas/highrise/t_highrise_b.color.png",
+      "cell": [0, 0.75, 1, 0.875],
+      "group": "facades",
+      "bays": 8,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_grid": {
+      "mat": "highrise",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/atlas/highrise/t_highrise_b.color.png",
+      "cell": [0, 0.25, 1, 0.375],
+      "group": "facades",
+      "bays": 2,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_metal_curtain": {
+      "mat": "m_highrise_metal",
+      "src": "/assets/materials/trim/metal/t_highrise_metal/main.materials.json",
+      "img": "/assets/materials/trim/metal/t_highrise_metal/t_highrise_metal_b.color.png",
+      "cell": [0, 0, 1, 0.25],
+      "group": "facades",
+      "bays": 5,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_metal_glass": {
+      "mat": "m_highrise_metal",
+      "src": "/assets/materials/trim/metal/t_highrise_metal/main.materials.json",
+      "img": "/assets/materials/trim/metal/t_highrise_metal/t_highrise_metal_b.color.png",
+      "cell": [0, 0.75, 1, 1],
+      "group": "facades",
+      "bays": 8,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_metal_grid": {
+      "mat": "m_highrise_metal",
+      "src": "/assets/materials/trim/metal/t_highrise_metal/main.materials.json",
+      "img": "/assets/materials/trim/metal/t_highrise_metal/t_highrise_metal_b.color.png",
+      "cell": [0, 0.25, 1, 0.5],
+      "group": "facades",
+      "bays": 2,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_metal_shops": {
+      "mat": "m_highrise_metal",
+      "src": "/assets/materials/trim/metal/t_highrise_metal/main.materials.json",
+      "img": "/assets/materials/trim/metal/t_highrise_metal/t_highrise_metal_b.color.png",
+      "cell": [0, 0.5, 1, 0.75],
+      "group": "facades",
+      "bays": 2,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_panels": {
+      "mat": "highrise",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/atlas/highrise/t_highrise_b.color.png",
+      "cell": [0, 0.375, 1, 0.5],
+      "group": "facades",
+      "bays": 4,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_plaster": {
+      "mat": "highrise",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/atlas/highrise/t_highrise_b.color.png",
+      "cell": [0, 0.125, 1, 0.25],
+      "group": "facades",
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_plaster_brick": {
+      "mat": "m_highrise_plaster",
+      "src": "/assets/materials/trim/plaster/t_highrise_plaster/main.materials.json",
+      "img": "/assets/materials/trim/plaster/t_highrise_plaster/t_highrise_plaster_b.color.png",
+      "cell": [0, 0.75, 1, 1],
+      "group": "facades",
+      "bays": 5,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_plaster_panels": {
+      "mat": "m_highrise_plaster",
+      "src": "/assets/materials/trim/plaster/t_highrise_plaster/main.materials.json",
+      "img": "/assets/materials/trim/plaster/t_highrise_plaster/t_highrise_plaster_b.color.png",
+      "cell": [0, 0.25, 1, 0.5],
+      "group": "facades",
+      "bays": 4,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_plaster_sash": {
+      "mat": "m_highrise_plaster",
+      "src": "/assets/materials/trim/plaster/t_highrise_plaster/main.materials.json",
+      "img": "/assets/materials/trim/plaster/t_highrise_plaster/t_highrise_plaster_b.color.png",
+      "cell": [0, 0.5, 1, 0.75],
+      "group": "facades",
+      "bays": 5,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_plaster_windows": {
+      "mat": "m_highrise_plaster",
+      "src": "/assets/materials/trim/plaster/t_highrise_plaster/main.materials.json",
+      "img": "/assets/materials/trim/plaster/t_highrise_plaster/t_highrise_plaster_b.color.png",
+      "cell": [0, 0, 1, 0.25],
+      "group": "facades",
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_sash": {
+      "mat": "highrise",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/atlas/highrise/t_highrise_b.color.png",
+      "cell": [0, 0.5, 1, 0.625],
+      "group": "facades",
+      "bays": 5,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "highrise_shops": {
+      "mat": "highrise",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/atlas/highrise/t_highrise_b.color.png",
+      "cell": [0, 0.625, 1, 0.75],
+      "group": "facades",
+      "bays": 2,
+      "sizes": [
+        [12.8, 3.2]
+      ]
+    },
+    "ind_bld_Tin_01": {
+      "src": "/levels/east_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/ind_bld_Tin_01/tin-01_d.dds",
+      "sizes": [
+        [1.52, 1.52]
+      ]
+    },
+    "ind_bld_concrete": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/utah_ind_concrete/concrete-01_d.dds",
+      "sizes": [
+        [3.2, 3.2]
+      ]
+    },
+    "ind_blockwall": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/ind_blockwall/t_concrete_cinderblock_01_b.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "ind_blockwall_painted": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/ind_blockwall_painted/ind_blockwall_painted_d.dds",
+      "sizes": [
+        [1.31, 1.31]
+      ]
+    },
+    "ind_metal": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/metal/ind_metal/t_ind_metal_b.color.png",
+      "sizes": [
+        [0.9, 0.9]
+      ]
+    },
+    "ind_plywood_old": {
+      "src": "/art/shapes/garage_and_dealership/main.materials.json",
+      "img": "/assets/materials/tileable/wood/ind_plywood_old/t_ind_plywood_old_b.color.png",
+      "sizes": [
+        [1.5, 1.5]
+      ]
+    },
+    "industrial_sheet": {
+      "mat": "industrial",
+      "src": "/art/shapes/objects/main.materials.json",
+      "img": "/assets/materials/baked_props/t_industrial/t_industrial_b.color.png",
+      "cell": [0, 0.48, 1, 0.57],
+      "sizes": [
+        [18.92, 1.8]
+      ]
+    },
+    "it_stone_wall": {
+      "src": "/art/main.materials.json",
+      "sizes": [
+        [3.22, 0.8]
+      ]
+    },
+    "italy_bld_big_beveled_bricks": {
+      "src": "/art/main.materials.json",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "italy_bld_big_flat_bricks": {
+      "src": "/art/main.materials.json",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "italy_bld_big_flat_bricks_row": {
+      "src": "/art/main.materials.json",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "italy_bld_concrete": {
+      "src": "/art/main.materials.json",
+      "sizes": [
+        [1.0, 1.0],
+        [2.0, 1.98]
+      ]
+    },
+    "italy_bld_metal": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/metal/italy_bld_metal/t_italy_bld_metal_b.color.png",
+      "sizes": [
+        [1.34, 1.34]
+      ]
+    },
+    "italy_bld_old_bricks": {
+      "src": "/art/main.materials.json",
+      "sizes": [
+        [1.0, 1.0],
+        [2.04, 2.0]
+      ]
+    },
+    "italy_bld_old_concrete": {
+      "src": "/art/main.materials.json",
+      "sizes": [
+        [1.0, 1.0],
+        [2.0, 2.0]
+      ]
+    },
+    "italy_medieval_stone_wall": {
+      "src": "/levels/italy/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/baked_props/italy_medieval_stone_wall/italy_medieval_stone_wall_d.dds",
+      "sizes": [
+        [1.99, 1.98]
+      ]
+    },
+    "italy_plastic": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/plastic/italy_plastic/t_italy_plastic_b.color.png",
+      "sizes": [
+        [0.99, 0.99, 90]
+      ]
+    },
+    "italy_sidewalk_tiles_2": {
+      "src": "/levels/italy/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/tile/italy_sidewalk_tiles_2/italy_sidewalk_tiles_2_d.dds",
+      "sizes": [
+        [0.99, 1.0],
+        [1.12, 1.0]
+      ]
+    },
+    "m_bricks_01": {
+      "src": "/art/shapes/objects/m_bricks_01/main.materials.json",
+      "img": "/assets/materials/tileable/brick/m_bricks_01/t_bricks_01_b.color.png",
+      "sizes": [
+        [1.33, 1.33]
+      ]
+    },
+    "m_concrete_cinderblock_01": {
+      "src": "/art/shapes/garage_and_dealership/garage/main.materials.json",
+      "img": "/assets/materials/tileable/brick/m_concrete_cinderblock_01/t_concrete_cinderblock_01_b.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "m_concrete_floor_polish": {
+      "src": "/art/shapes/garage_and_dealership/garage/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/m_concrete_floor_polish/t_concrete_smooth_large_b.color.png",
+      "sizes": [
+        [2.1, 2.14]
+      ]
+    },
+    "m_concrete_plain": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/att_concrete_plain/t_concrete_plain_b.color.png",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "m_gm_concrete_plain": {
+      "src": "/levels/west_coast_usa/art/shapes/objects/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/m_gm_concrete_plain/t_gm_concrete_plain_d.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "m_gm_concrete_tiles_ground": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/m_gm_concrete_tiles_ground/t_gm_concrete_tiles_ground_d.color.png",
+      "sizes": [
+        [3.0, 3.0]
+      ]
+    },
+    "m_metal_brushed": {
+      "src": "/levels/driver_training/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/m_metal_brushed/t_metal_brushed_d.color.png",
+      "sizes": [
+        [1.0, 1.0, 90]
+      ]
+    },
+    "m_metal_claddedzinc": {
+      "src": "/levels/driver_training/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/m_metal_claddedzinc/t_metal_claddedzinc_d.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "m_metal_wall_corrugate": {
+      "src": "/art/shapes/garage_and_dealership/garage/main.materials.json",
+      "img": "/assets/materials/tileable/metal/m_metal_wall_corrugate/t_metal_wall_corrugated_b.color.png",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "m_plaster_float": {
+      "src": "/art/shapes/garage_and_dealership/garage/main.materials.json",
+      "img": "/assets/materials/tileable/plaster/m_plaster_float/t_plaster_float_b.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "m_plaster_worn_01": {
+      "src": "/art/shapes/objects/m_plaster_worn_01/main.materials.json",
+      "img": "/assets/materials/tileable/plaster/m_plaster_worn_01/t_plaster_worn_01_b.color.png",
+      "sizes": [
+        [1.29, 1.28],
+        [1.46, 1.45],
+        [2.0, 2.0]
+      ]
+    },
+    "m_stone_cinderblocks": {
+      "src": "/levels/driver_training/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/stone/m_stone_cinderblocks/t_stone_cinderblocks_d.color.png",
+      "sizes": [
+        [2.0, 1.94]
+      ]
+    },
+    "m_stucco_scraped_01": {
+      "src": "/art/shapes/objects/m_stucco_scraped_01/main.materials.json",
+      "img": "/assets/materials/tileable/plaster/m_stucco_scraped_01/t_stucco_scraped_01_b.color.png",
+      "sizes": [
+        [2.77, 5.71]
+      ]
+    },
+    "m_stucco_white": {
+      "src": "/art/shapes/garage_and_dealership/garage/main.materials.json",
+      "img": "/assets/materials/tileable/plaster/m_stucco_white/t_stucco_white_b.color.png",
+      "sizes": [
+        [1.44, 2.69],
+        [2.0, 2.0]
+      ]
+    },
+    "m_wood_wall": {
+      "src": "/levels/johnson_valley/art/shapes/building/main.materials.json",
+      "img": "/assets/materials/tileable/wood/m_wood_wall/si_wood_wall_d.color.png",
+      "sizes": [
+        [2.02, 2.01, 90]
+      ]
+    },
+    "m_worn_brushed_plaster": {
+      "src": "/art/shapes/garage_and_dealership/garage/main.materials.json",
+      "img": "/assets/materials/tileable/plaster/m_worn_brushed_plaster/t_worn_brushed_plaster_b.color.png",
+      "sizes": [
+        [1.47, 2.2],
+        [2.06, 2.06]
+      ]
+    },
+    "metal_corrugated": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/metal_corrugated/t_corrugated_iron_b.color.png",
+      "sizes": [
+        [1.09, 1.09, 90]
+      ]
+    },
+    "metal_galvanized": {
+      "src": "/art/shapes/objects/main.materials.json",
+      "img": "/assets/materials/tileable/metal/metal_galvanized/t_metal_galvanized_01_b.color.png",
+      "sizes": [
+        [7.62, 9.5]
+      ]
+    },
+    "metal_plates": {
+      "src": "/levels/west_coast_usa/art/shapes/objects/main.materials.json",
+      "img": "/assets/materials/tileable/metal/metal_plates/t_metal_plates_b.color.png",
+      "sizes": [
+        [4.57, 4.48]
+      ]
+    },
+    "moderncorrugated_tin": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/metal/moderncorrugated_tin/eca_bld_moderncorrugated_tin_d.dds",
+      "sizes": [
+        [1.01, 1.01, 90]
+      ]
+    },
+    "plasterboard": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/plaster/plasterboard/t_plasterboard_b.color.png",
+      "sizes": [
+        [6.58, 1.64, 90]
+      ]
+    },
+    "rockwall": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/stone/rockwall/t_rock_wall_b.color.png",
+      "sizes": [
+        [2.6, 2.6]
+      ]
+    },
+    "slabs_brutalist": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/slabs_brutalist/t_slabs_brutalist_b.color.png",
+      "sizes": [
+        [5.96, 6.34, 90]
+      ]
+    },
+    "slabs_large": {
+      "src": "/art/shapes/common/materials/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/slabs_large/t_slabs_large_b.color.png",
+      "sizes": [
+        [4.78, 2.39],
+        [8.0, 4.0],
+        [13.33, 6.67]
+      ]
+    },
+    "slabs_marble": {
+      "src": "/art/shapes/objects/slabs_marble/main.materials.json",
+      "img": "/assets/materials/tileable/marble/slabs_marble/t_slabs_marble_b.color.png",
+      "sizes": [
+        [4.0, 4.0],
+        [6.67, 6.01],
+        [7.1, 7.0]
+      ]
+    },
+    "stone_brick_irregular": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/stone_brick_irregular/t_stone_brick_irregular_b.color.png",
+      "sizes": [
+        [2.0, 2.0],
+        [2.4, 2.4],
+        [4.0, 4.0]
+      ]
+    },
+    "stone_brick_regular": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/stone_brick_regular/t_stone_brick_regular_b.color.png",
+      "sizes": [
+        [2.0, 2.0],
+        [2.86, 2.86],
+        [3.44, 3.39]
+      ]
+    },
+    "stone_joins": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/trim/stone/stone_joins/t_stone_joins_b.color.png",
+      "sizes": [
+        [2.8, 2.94]
+      ]
+    },
+    "stucco1_white": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/plaster/stucco1_white/t_stucco1_white_b.color.png",
+      "sizes": [
+        [2.86, 2.86],
+        [2.86, 5.71],
+        [4.1, 8.0]
+      ]
+    },
+    "tarpaulin": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/fabric/tarpaulin/tarpaulin_d.dds",
+      "sizes": [
+        [1.05, 1.1]
+      ]
+    },
+    "tiles_marble_square": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/marble/tiles_marble_square/t_tiles_marble_square_b.color.png",
+      "sizes": [
+        [1.0, 1.0],
+        [1.61, 1.61],
+        [2.0, 2.0]
+      ]
+    },
+    "tunnel_wall": {
+      "mat": "tunnel",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/trim/concrete/tunnel/t_tunnel_b.color.png",
+      "cell": [0, 0.42, 1, 1],
+      "sizes": [
+        [10.32, 5.99]
+      ]
+    },
+    "ut_bld_concrete": {
+      "src": "/levels/johnson_valley/art/shapes/misc/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/ut_bld_concrete/ut_concrete_d.color.png",
+      "sizes": [
+        [2.08, 2.08]
+      ]
+    },
+    "ut_bld_metal_clean": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/metal/ut_bld_metal_clean/t_ut_bld_metal_clean_b.color.png",
+      "sizes": [
+        [0.3, 0.3]
+      ]
+    },
+    "ut_bld_rough_concrete": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/ut_bld_rough_concrete/ut_concrete_rough_d.color.png",
+      "sizes": [
+        [1.0, 1.0, 90]
+      ]
+    },
+    "ut_corrugated_tin_V1": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/ind_tin_01/ut_corrugated_tin_V1_d.dds",
+      "sizes": [
+        [1.19, 1.0]
+      ]
+    },
+    "ut_corrugated_tin_V2": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/ut_corrugated_tin_V2_d.dds",
+      "sizes": [
+        [1.19, 1.0]
+      ]
+    },
+    "ut_corrugated_tin_V3": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/ind_tin_03/ut_corrugated_tin_V3_d.dds",
+      "sizes": [
+        [1.17, 1.0]
+      ]
+    },
+    "utah_mine_bld_concrete": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/utah_mine_bld_concrete/ut_bld_concrete_d.dds",
+      "sizes": [
+        [2.59, 2.59]
+      ]
+    },
+    "utah_mine_bld_concrete_bottom": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/utah_mine_bld_concrete_bottom/ut_bld_concrete_dirt_d.dds",
+      "sizes": [
+        [2.59, 2.59]
+      ]
+    },
+    "utah_mine_bld_oldwood": {
+      "src": "/art/shapes/race/main.materials.json",
+      "img": "/assets/materials/tileable/wood/utah_mine_bld_woodplanks_overlapping/ut_bld_woodplanks_d.dds",
+      "sizes": [
+        [1.11, 1.11]
+      ]
+    },
+    "utah_mine_bld_rusted_metal_tower": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/usa_roadsigns_turn_warn/ut_bld_metalRusted_d.dds",
+      "sizes": [
+        [3.66, 3.26, 90]
+      ]
+    },
+    "utah_mine_bld_woodplanks_overlapping": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/wood/ut_bld_shed_overlappingwood/ut_bld_shed_overlappingwood_d.dds",
+      "sizes": [
+        [2.23, 2.23]
+      ]
+    },
+    "weatherboards": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/baked_props/weatherboards/weatherboards_b.color.png",
+      "sizes": [
+        [1.43, 2.85],
+        [1.67, 3.35],
+        [4.0, 4.0]
+      ]
+    },
+    "wood_rough": {
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_b.color.png",
+      "sizes": [
+        [2.93, 0.73, 90]
+      ]
+    }
+  }
+}

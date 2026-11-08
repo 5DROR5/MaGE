@@ -1,13 +1,15 @@
 -- =============================================================================
 -- MaGE - Building Architect modules
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M      = {}
 local logTag = 'mage'
 
-local Collada = require("editor/mage/core/Collada")
+local Collada  = require("editor/mage/core/Collada")
+local Common   = require("editor/mage/core/Common")
+local AtlasWin = require("editor/mage/core/AtlasWin")
 
 -- =============================================================================
 -- CONSTANTS
@@ -51,7 +53,14 @@ local defaults = {
 }
 
 local extras = {
-    windows = {own .. "window_ac_90x159.dae"},
+    windows = {
+        own .. "window_ac_90x159.dae",
+        own .. "mage_win_shut_open_129x181.dae",
+        own .. "mage_win_shut_ajar_129x179.dae",
+        own .. "mage_win_shut_plain_110x160.dae",
+        own .. "mage_win_shut_small_69x125.dae",
+        own .. "mage_win_shut_tall_119x220.dae",
+    },
     ac      = {own .. "ac_unit.dae", own .. "ac_box.dae"},
 }
 
@@ -85,6 +94,26 @@ local hallGap    = 0.15
 local openShare  = 0.5
 local darkMat    = "mage_dark_entry"
 local holePad    = 0.06
+local packRoot   = "/art/shapes/mage/packs/"
+local libFile    = "/settings/mage/objects.json"
+local objDir     = "/art/shapes/mage/objects/"
+local riseMin    = 0.03
+local pointy     = 1.1
+local edgeBand   = 0.005
+local partsFile  = "/settings/mage/atlas_parts.json"
+local partsDir   = "/art/shapes/mage/packs/mine/"
+local sizeMin    = 0.1
+local sizeMax    = 20.0
+local frameMax   = 0.3
+local upMax      = 0.95
+local partsMax   = 32
+local holeKinds  = {windows = true, doors = true}
+local hands      = {left = true, right = true, both = true}
+local turns      = {[0] = true, [90] = true, [180] = true, [270] = true}
+local shapes     = {rect = true, round = true, pointed = true}
+local anchorsAt  = {windows = {over = true, under = true, beside = true}, doors = {over = true, beside = true, front = true}, wall = {on = true}, corner = {on = true}, top = {on = true}, edge = {on = true}}
+local packKinds  = {window = "windows", door = "doors", ac = "ac", dish = "dish", awning = "awning", flowers = "flowers", pots = "pots", roofac = "roofac", roofdish = "roofdish", corbel = "corbel",
+                    balcony = "balcony", stairs = "stairs", pillar = "pillar", custom = "custom"}
 
 -- =============================================================================
 -- STATE
@@ -96,21 +125,17 @@ local files    = {}
 local trees    = {}
 local resolved = {}
 local doors    = {}
+local packed   = nil
 
 -- =============================================================================
 -- MODELS
 -- =============================================================================
 
-local function lead(f)
-    local p = tostring(f)
-    return (p:sub(1, 1) == "/") and p or ("/" .. p)
-end
-
 local function tree(dir)
     if trees[dir] then return trees[dir] end
     local out = {}
     for _, f in ipairs(FS:findFiles(dir, "*.dae", -1, true, false) or {}) do
-        local p    = lead(f)
+        local p    = Common.lead(f)
         local name = p:match("([^/]+)$"):lower()
         out[name]  = out[name] or p
     end
@@ -118,12 +143,305 @@ local function tree(dir)
     return out
 end
 
+local function num(v)
+    return type(v) == "number" and v == v and v or nil
+end
+
+local function tagList(...)
+    local out, seen = {}, {}
+    local all       = {...}
+    for i = 1, select("#", ...) do
+        local t = all[i]
+        for _, v in ipairs(type(t) == "table" and t or {}) do
+            if type(v) == "string" and v:match("^[%w _%-%.']+$") and #v <= 40 and not seen[v] and #out < 8 then
+                seen[v]       = true
+                out[#out + 1] = v
+            end
+        end
+    end
+    return out
+end
+
+local function packItem(e, dir, tags)
+    local kind = type(e) == "table" and packKinds[e.type]
+    local name = nil
+    if kind and type(e.file) == "string" and not e.file:find("..", 1, true) then
+        name = dir and e.file:match("^[%w_%-%.]+%.dae$") or e.file:match("^/[%w_%-%./]+%.[dD][aA][eE]$")
+    end
+    local w, h = nil, nil
+    if name and type(e.size) == "table" then w, h = num(e.size[1]), num(e.size[2]) end
+    local sh = e.shape
+    if sh == nil then sh = "rect" end
+    if not (w and h and shapes[sh]) then return nil end
+    local rise = sh ~= "rect" and num(e.rise) or nil
+    if sh ~= "rect" and not rise then return nil end
+    local hole = nil
+    if type(e.hole) == "table" and num(e.hole.w) and num(e.hole.h) and num(e.hole.z) then
+        hole = {w = e.hole.w, h = e.hole.h, z = e.hole.z, x = num(e.hole.x) or 0.0}
+    end
+    local label = type(e.name) == "string" and e.name ~= "" and e.name or nil
+    local it    = {kind = kind, shape = sh, rise = rise, hole = holeKinds[kind] and hole or nil, w = w, h = h, name = label, dy = num(e.dy), dx = num(e.dx), dz = num(e.dz),
+                   turn = turns[num(e.turn) or 0] and (num(e.turn) or 0) or 0, tags = tagList(tags, e.tags)}
+    if kind == "custom" then
+        local at = type(e.anchor) == "string" and anchorsAt[e.anchor]
+        if not (label and at and at[e.at]) then return nil end
+        it.anchor, it.at = e.anchor, e.at
+        it.hand          = hands[e.hand] and e.hand or "right"
+        it.gap           = math.max(0.0, math.min(5.0, num(e.gap) or 0.1))
+        it.icon          = type(e.icon) == "string" and e.icon:match("^[%w_%.]+$") and e.icon or nil
+        it.key           = "u_" .. label:lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
+        if it.key == "u_" then return nil end
+    end
+    return (dir or "") .. name, it
+end
+
+local function addPacked(path, it)
+    if it.kind == "custom" then
+        if packed.customs[it.key] then return end
+        local l = packed.customList
+        it.path = path
+        packed.customs[it.key] = it
+        l[#l + 1] = it
+    end
+    packed.items[path:lower()] = it
+    local l                    = packed.byKind[it.kind] or {}
+    packed.byKind[it.kind]     = l
+    l[#l + 1]                  = path
+end
+
+local function cm(v)
+    return round(v * 100.0)
+end
+
+local function rect4(t)
+    if type(t) ~= "table" then return nil end
+    local x, y, w, h = num(t[1]), num(t[2]), num(t[3]), num(t[4])
+    if not (x and y and w and h) or w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > 1.0001 or y + h > 1.0001 then return nil end
+    return {x, y, w, h}
+end
+
+local function safe(s)
+    return type(s) == "string" and s:match("^[%w_%-%.]+$") and s or nil
+end
+
+local function within(v, lo, hi)
+    v = num(v)
+    return v and v >= lo and v <= hi and v or nil
+end
+
+local function color3(t)
+    if type(t) ~= "table" then return nil end
+    local r, g, b = within(t[1], 0, 1), within(t[2], 0, 1), within(t[3], 0, 1)
+    return r and g and b and {r, g, b} or nil
+end
+
+local function hexOf(c)
+    if not c then return "0" end
+    return string.format("%02x%02x%02x", round(c[1] * 255), round(c[2] * 255), round(c[3] * 255))
+end
+
+local function hexColor(h)
+    if type(h) ~= "string" then return nil end
+    local r, g, b = h:lower():match("^(%x%x)(%x%x)(%x%x)$")
+    if not r then return nil end
+    return {tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255}
+end
+
+local function band(t)
+    if type(t) ~= "table" then return nil end
+    local a, b = within(t[1], 0, 1), within(t[2], 0, 1)
+    return a and b and b - a > 1e-4 and {a, b} or nil
+end
+
+local function inRect(p, r)
+    return p and p[1] >= r[1] - 1e-4 and p[2] >= r[2] - 1e-4 and p[1] + p[3] <= r[1] + r[3] + 1e-4 and p[2] + p[4] <= r[2] + r[4] + 1e-4 and p or nil
+end
+
+local function partsOf(t, r)
+    if type(t) ~= "table" then return nil end
+    local out = {}
+    for _, q in ipairs(t) do
+        local p = inRect(rect4(q), r)
+        if p and #out < partsMax then out[#out + 1] = p end
+    end
+    return #out > 0 and out or nil
+end
+
+local function atlasPath(dir, id, f, w, h, c, form, up)
+    local tail = ""
+    if form and form ~= "ring" and f and f ~= "0" then f = f .. "-" .. form end
+    if c and (c.win or c.frame) then tail = "." .. hexOf(c.win) .. "." .. hexOf(c.frame) .. ".0" end
+    if up and cm(up) > 0 then tail = tail .. ".u" .. cm(up) end
+    return string.format("%s%s.%s.0%s_%dx%d.dae", dir, id, f or "0", tail, cm(w), cm(h))
+end
+
+local function atlasEntry(def, f, w, h, c, form, up)
+    local fr   = f and packed.frames[f] or nil
+    local rise = def.riseShare and def.riseShare * h or nil
+    c          = c or {}
+    local hole = def.open and AtlasWin.holeOf(def.rect, def.open, def.mirror, w, h) or {w = w, h = h, z = 0.0, x = 0.0}
+    return {kind = def.kind, shape = def.shape, rise = rise, w = w, h = h, hole = hole, name = def.name, turn = 0,
+            atlas = {def = def, frame = fr, w = w, h = h, rise = rise, colors = c, form = fr and form or nil, up = up,
+                     tint = c.win or def.tint, frameTint = c.frame or (fr and fr.tint)}}
+end
+
+local function atlasPack(d, dir, mine)
+    if not d then return end
+    local packTags = type(d.tags) == "table" and d.tags or nil
+    for name, src in pairs(type(d.materials) == "table" and d.materials or {}) do
+        if safe(name) and type(src) == "string" and src:match("^/[%w_%-%./]+%.json$") and not src:find("..", 1, true) then
+            packed.matSrc[name] = packed.matSrc[name] or src
+        end
+    end
+    for _, e in ipairs(type(d.frames) == "table" and d.frames or {}) do
+        local key = type(e) == "table" and type(e.key) == "string" and e.key:match("^%w+$") and e.key:lower()
+        if key and key ~= "0" and safe(e.material) and not packed.frames[key] then
+            local b = type(e.bands) == "table" and e.bands or {}
+            local f = {key = key, label = type(e.label) == "string" and e.label or key, mat = e.material, tags = tagList(packTags, e.tags), width = within(e.width, 0.005, frameMax) or 0.08,
+                       depth = within(e.depth, 0.005, frameMax) or 0.05, scale = within(e.scale, 0.05, 10.0) or 1.0, tint = color3(e.tint)}
+            local fb = band(b.front)
+            if fb then
+                f.bands = {front = fb, out = band(b.out) or fb, inside = band(b.inside) or band(b["in"]) or band(b.out) or fb}
+                f.rep   = within(e["repeat"], 0.05, 10.0) or f.scale
+            end
+            packed.frames[key]                      = f
+            packed.frameList[#packed.frameList + 1] = f
+        end
+    end
+    for _, e in ipairs(type(d.atlasItems) == "table" and d.atlasItems or {}) do
+        local kind = type(e) == "table" and holeKinds[packKinds[e.type] or ""] and packKinds[e.type]
+        local id   = kind and type(e.id) == "string" and e.id:match("^[%w_%-]+$")
+        local r    = id and rect4(e.textureCoords)
+        local key  = r and (dir .. id):lower()
+        if key and safe(e.material) and not packed.atlasDefs[key] then
+            local arched = e.shape == "round" or e.shape == "pointed"
+            local def    = {id = id, dir = dir, kind = kind, mat = e.material, rect = r, mine = mine or nil, shape = arched and e.shape or "rect",
+                            riseShare = arched and within(e.riseShare, 0.01, 0.9) or nil, name = type(e.name) == "string" and e.name ~= "" and e.name or id,
+                            img = type(e.image) == "string" and e.image:match("^/[%w_%-%./]+$") or nil, tint = color3(e.tint), tints = {},
+                            tags = tagList(packTags, e.tags)}
+            if not arched then
+                def.parts  = partsOf(e.textureParts, r)
+                def.open   = inRect(rect4(e.opening), r)
+                def.mirror = e.mirror == true or nil
+                def.roll   = (kind == "doors" and e.roll == true) or nil
+            end
+            for _, t in ipairs(type(e.tints) == "table" and e.tints or {}) do
+                local c = color3(t)
+                if c and #def.tints < 12 then def.tints[#def.tints + 1] = c end
+            end
+            if not (arched and not def.riseShare) then
+                packed.atlasDefs[key] = def
+                local any             = false
+                for _, sz in ipairs(type(e.sizes) == "table" and e.sizes or {}) do
+                    local w, h = type(sz) == "table" and within(sz[1], sizeMin, sizeMax), type(sz) == "table" and within(sz[2], sizeMin, sizeMax)
+                    if w and h then
+                        local path = atlasPath(dir, id, "0", w, h)
+                        if not packed.items[path:lower()] then addPacked(path, atlasEntry(def, nil, cm(w) / 100.0, cm(h) / 100.0)) end
+                        any = true
+                    end
+                end
+                if not any then packed.atlasDefs[key] = nil end
+            end
+        end
+    end
+end
+
+local function packs()
+    if packed then return packed end
+    packed = {items = {}, byKind = {}, mats = {}, atlases = {}, customs = {}, customList = {}, atlasDefs = {}, frames = {}, frameList = {}, matSrc = {},
+              missed = {}, kits = {}}
+    for _, f in ipairs(FS:findFiles(packRoot, "pack.json", 1, true, false) or {}) do
+        local file = Common.lead(f)
+        local dir  = file:match("^(.*/)")
+        local d    = Common.readJson(file)
+        for _, m in ipairs(FS:findFiles(dir, "*.materials.json", -1, true, false) or {}) do
+            local mf = Common.lead(m)
+            for name, def in pairs(Common.readJson(mf) or {}) do
+                if type(def) == "table" and not packed.mats[name] then packed.mats[name] = mf end
+            end
+        end
+        for _, e in ipairs(d and type(d.items) == "table" and d.items or {}) do
+            local path, it = packItem(e, dir, d.tags)
+            if path then addPacked(path, it) end
+        end
+        for _, a in ipairs(d and type(d.atlases) == "table" and d.atlases or {}) do
+            local f = Common.frames(a)
+            local c = type(a) == "table" and type(a.material) == "string" and Common.cell({a.texCols or a.cols or (f and f.cols), a.texRows or a.rows or (f and f.rows), 0, 0, 1, 1, 0})
+            if c and a.material:match("^[%w_%-%.]+$") then
+                packed.atlases[#packed.atlases + 1] = {mat = a.material, cols = c[1], rows = c[2], frames = f, label = type(a.label) == "string" and a.label or a.material}
+            end
+        end
+        atlasPack(d, dir)
+        for key, k in pairs(d and type(d.kits) == "table" and d.kits or {}) do
+            if type(key) == "string" and key:match("^[%w_]+$") and type(k) == "table" then packed.kits[#packed.kits + 1] = {key = key, dir = dir, kit = k} end
+        end
+    end
+    atlasPack(Common.readJson(partsFile), partsDir, true)
+    for _, l in pairs(packed.byKind) do table.sort(l) end
+    for _, f in ipairs(FS:findFiles(objDir, "*.materials.json", -1, true, false) or {}) do
+        local file = Common.lead(f)
+        for name, def in pairs(Common.readJson(file) or {}) do
+            if type(def) == "table" and not packed.mats[name] then packed.mats[name] = file end
+        end
+    end
+    local lib = Common.readJson(libFile)
+    for _, e in ipairs(type(lib) == "table" and type(lib.items) == "table" and lib.items or {}) do
+        local path, it = packItem(e, nil, {"my objects"})
+        if path and not packed.items[path:lower()] then addPacked(path, it) end
+    end
+    return packed
+end
+
+local function atlases()
+    return packs().atlases
+end
+
+local function customs()
+    return packs().customList
+end
+
+local function custom(key)
+    return packs().customs[key]
+end
+
+local function packKits()
+    return packs().kits
+end
+
+local function packOf(path)
+    if type(path) ~= "string" then return nil end
+    local p   = packs()
+    local low = path:lower()
+    local hit = p.items[low]
+    if hit or p.missed[low] then return hit end
+    local dir, id, mid, w, h = low:match("^(.*/)([%w_%-]+)%.([%w%.%-]+)_(%d+)x(%d+)%.dae$")
+    local seg                = {}
+    for x in (mid or ""):gmatch("[^%.]+") do seg[#seg + 1] = x end
+    local up   = seg[#seg] and tonumber(seg[#seg]:match("^u(%d+)$"))
+    if up then table.remove(seg) end
+    local def  = dir and p.atlasDefs[dir .. id]
+    local f, s = seg[1], seg[2]
+    local form = nil
+    if f and f:find("-", 1, true) then f, form = f:match("^(%w+)%-(%w+)$") end
+    local c    = {win = hexColor(seg[3]), frame = hexColor(seg[4])}
+    local good = (#seg == 2 or #seg == 5)
+    for k = 3, #seg do good = good and (seg[k] == "0" or hexColor(seg[k]) ~= nil) end
+    w, h = tonumber(w), tonumber(h)
+    good = good and (form == nil or (AtlasWin.formOf[form] and form ~= "ring" and f ~= "0"))
+    good = good and (up == nil or (def and def.kind == "doors" and def.shape == "rect" and up >= 1 and up <= cm(upMax)))
+    if def and good and f and (f == "0" or p.frames[f]) and s and s:match("^%w+$") and w >= sizeMin * 100 and h >= sizeMin * 100 then
+        hit = atlasEntry(def, f ~= "0" and f or nil, w / 100.0, h / 100.0, c, form, up and up / 100.0)
+    end
+    if hit then p.items[low] = hit else p.missed[low] = true end
+    return hit
+end
+
 local function resolve(path)
     if type(path) ~= "string" then return path end
     local hit = resolved[path]
     if hit then return hit end
     local low   = path:lower()
-    local other = (low:sub(1, #root) == root) and modular or (low:sub(1, #modular) == modular) and root or nil
+    local other = (low:startswith(root)) and modular or (low:startswith(modular)) and root or nil
     local out   = path
     if other and not FS:fileExists(path) then out = tree(other)[(path:match("([^/]+)$") or ""):lower()] or path end
     resolved[path] = out
@@ -134,9 +452,28 @@ local function layout()
     return next(tree(modular)) and "modular" or "classic"
 end
 
+local function built(path, it)
+    local a      = it.atlas
+    local meshes = AtlasWin.window({mat = a.def.mat, rect = a.def.rect, w = a.w, h = a.h, rise = a.rise, shape = a.def.shape, form = a.form, frame = a.frame, tint = a.tint,
+                                    frameTint = a.frameTint, door = a.def.kind == "doors", up = a.up, parts = a.def.parts, open = a.def.open, mirror = a.def.mirror})
+    local lo = {x = math.huge, y = math.huge, z = math.huge}
+    local hi = {x = -math.huge, y = -math.huge, z = -math.huge}
+    for _, sm in ipairs(meshes) do
+        for _, v in ipairs(sm.verts) do
+            lo.x, lo.y, lo.z = math.min(lo.x, v.x), math.min(lo.y, v.y), math.min(lo.z, v.z)
+            hi.x, hi.y, hi.z = math.max(hi.x, v.x), math.max(hi.y, v.y), math.max(hi.z, v.z)
+        end
+    end
+    local m      = {meshes = meshes, lo = lo, hi = hi, path = path, cx = it.hole and it.hole.x or 0.0, pz = 0.0}
+    models[path] = m
+    return m
+end
+
 local function model(path)
     local hit = models[path]
     if hit ~= nil then return hit or nil end
+    local pk = packOf(path)
+    if pk and pk.atlas then return built(path, pk) end
     local file   = resolve(path)
     local text   = readFile(file)
     local meshes = type(text) == "string" and Collada.read(text) or nil
@@ -145,23 +482,48 @@ local function model(path)
         log('E', logTag, "cannot read module " .. tostring(path))
         return nil
     end
-    local lo   = {x = math.huge, y = math.huge, z = math.huge}
-    local hi   = {x = -math.huge, y = -math.huge, z = -math.huge}
-    local ours = file:sub(1, #own) == own
+    local lo         = {x = math.huge, y = math.huge, z = math.huge}
+    local hi         = {x = -math.huge, y = -math.huge, z = -math.huge}
+    local ours       = file:startswith(own)
+    local it         = packOf(file)
+    local dx, dy, dz = it and it.dx or 0.0, it and it.dy or 0.0, it and it.dz or 0.0
+    local turn       = it and it.turn or 0
+    local function spin(v)
+        if turn == 90 then v.x, v.y = -v.y, v.x elseif turn == 180 then v.x, v.y = -v.x, -v.y elseif turn == 270 then v.x, v.y = v.y, -v.x end
+    end
+    local done       = {}
     for _, sm in ipairs(meshes) do
         if ours then sm.tint = nil end
+        if turn ~= 0 then
+            for _, n in ipairs(sm.normals or {}) do
+                if not done[n] then
+                    done[n] = true
+                    spin(n)
+                end
+            end
+        end
         for _, v in ipairs(sm.verts) do
+            if not done[v] then
+                done[v] = true
+                if turn ~= 0 then spin(v) end
+                if dx ~= 0.0 or dy ~= 0.0 or dz ~= 0.0 then v.x, v.y, v.z = v.x + dx, v.y + dy, v.z + dz end
+            end
             lo.x, lo.y, lo.z = math.min(lo.x, v.x), math.min(lo.y, v.y), math.min(lo.z, v.z)
             hi.x, hi.y, hi.z = math.max(hi.x, v.x), math.max(hi.y, v.y), math.max(hi.z, v.z)
         end
     end
-    local m      = {meshes = meshes, lo = lo, hi = hi, path = file}
+    local m      = {meshes = meshes, lo = lo, hi = hi, path = file, cx = it and it.hole and it.hole.x or 0.0}
     models[path] = m
     models[file] = m
     return m
 end
 
 local function size(path)
+    local it = packOf(path)
+    if it then
+        if it.hole then return it.hole.w, it.hole.h end
+        return it.w, it.h
+    end
     local w, h = tostring(path):match("_(%d+)[xX](%d+)%.dae$")
     if not w then return nil end
     return tonumber(w) / 100.0, tonumber(h) / 100.0
@@ -170,16 +532,57 @@ end
 local function hole(path)
     local w, h = size(path)
     local p    = tostring(path)
-    if not w or not (p:find("/doors/", 1, true) or p:find("_DR_", 1, true)) then return w, h end
+    if not w or packOf(path) or not (p:find("/doors/", 1, true) or p:find("_DR_", 1, true)) then return w, h end
     local m = model(path)
     if not m then return w, h end
     return (m.hi.x - m.lo.x) - 2.0 * holePad, (m.hi.z - m.lo.z) - holePad
 end
 
 local function sill(path)
+    local it = packOf(path)
+    if it then return it.hole and it.hole.z or 0.0 end
     local p = tostring(path)
-    if not size(path) or p:find("/doors/", 1, true) or p:find("_DR_", 1, true) or resolve(path):sub(1, #own) == own then return 0.0 end
+    if not size(path) or p:find("/doors/", 1, true) or p:find("_DR_", 1, true) or resolve(path):startswith(own) then return 0.0 end
     return holePad
+end
+
+local function outline(pts)
+    local x0, x1, z0, z1 = math.huge, -math.huge, math.huge, -math.huge
+    for _, q in ipairs(pts) do
+        x0, x1 = math.min(x0, q.x), math.max(x1, q.x)
+        z0, z1 = math.min(z0, q.z), math.max(z1, q.z)
+    end
+    local side = -math.huge
+    for _, q in ipairs(pts) do
+        if q.x <= x0 + edgeBand or q.x >= x1 - edgeBand then side = math.max(side, q.z) end
+    end
+    local rise = z1 - side
+    local kind = "rect"
+    if rise >= riseMin then kind = rise > (x1 - x0) / 2 * pointy and "pointed" or "round" end
+    return {x = (x0 + x1) / 2, z = z0, w = x1 - x0, h = z1 - z0, shape = kind, rise = kind ~= "rect" and rise or nil}
+end
+
+local function shape(path)
+    local it = packOf(path)
+    if it then return it.shape, it.rise end
+    return "rect", nil
+end
+
+local function flat(path)
+    local it = packOf(path)
+    return it ~= nil and it.hole == nil
+end
+
+local function copied(path)
+    return tostring(path):startswith(own) or packOf(path) ~= nil
+end
+
+local function packMat(name)
+    return packs().mats[name]
+end
+
+local function listed(path)
+    return packs().items[path:lower()] ~= nil
 end
 
 local function found(kind)
@@ -187,7 +590,7 @@ local function found(kind)
     local out, seen = {}, {}
     for _, dir in ipairs(kinds[kind] and {root .. kinds[kind], moved[kind] and (modular .. moved[kind])} or {}) do
         for _, f in ipairs(FS:findFiles(dir, "*.dae", -1, true, false) or {}) do
-            local p    = lead(f)
+            local p    = Common.lead(f)
             local name = p:match("([^/]+)$"):lower()
             if size(p) and not seen[name] then
                 seen[name]    = true
@@ -197,6 +600,7 @@ local function found(kind)
     end
     table.sort(out)
     for _, p in ipairs(extras[kind] or {}) do out[#out + 1] = p end
+    for _, p in ipairs(packs().byKind[kind] or {}) do out[#out + 1] = p end
     files[kind] = out
     return out
 end
@@ -209,9 +613,30 @@ local function list(kind)
     return out
 end
 
+local function tagsOf(path)
+    local p  = tostring(path)
+    local it = packOf(p)
+    if it and it.atlas then
+        local t = {}
+        for _, v in ipairs(it.atlas.def.tags) do t[#t + 1] = v end
+        if it.atlas.def.mine then t[#t + 1] = "my parts" end
+        return t
+    end
+    if it then return it.tags or {} end
+    local low = p:lower()
+    if low:startswith(root) or low:startswith(modular) then return {"Building Architect", Common.styleTag(p)} end
+    if p:startswith(own) then return {"MaGE"} end
+    return {}
+end
+
 local function label(path)
     local name = tostring(path):match("([^/]+)%.dae$") or tostring(path)
-    if tostring(path):sub(1, #own) == own then name = "MaGE " .. name end
+    if tostring(path):startswith(own) then name = "MaGE " .. name end
+    local it = packOf(path)
+    if it then
+        local w, h = size(path)
+        return string.format("%s  (%g x %g)", it.name or name:gsub("_", " "), Common.roundTo(w, 100), Common.roundTo(h, 100))
+    end
     local w, h = size(path)
     if not w then return name end
     return string.format("%s  (%g x %g)", (name:gsub("_%d+[xX]%d+$", "")), w, h)
@@ -265,8 +690,7 @@ local function cross(c, d, a, at)
     local n = mix(c.n, d.n, t)
     local l = math.sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
     if l > 1e-12 then n = {x = n.x / l, y = n.y / l, z = n.z / l} end
-    local function uv(p, q) return p and q and {u = p.u + (q.u - p.u) * t, v = p.v + (q.v - p.v) * t} end
-    return {p = mix(c.p, d.p, t), n = n, uv = uv(c.uv, d.uv), uv2 = uv(c.uv2, d.uv2)}
+    return {p = mix(c.p, d.p, t), n = n, uv = Common.uvMix(c.uv, d.uv, t), uv2 = Common.uvMix(c.uv2, d.uv2, t)}
 end
 
 local function clip(poly, a, at, keep)
@@ -323,7 +747,7 @@ end
 local function place(m, origin, inward)
     local Y = vec3(inward.x, inward.y, 0):normalized()
     local Z = vec3(0, 0, 1)
-    return put(m, {o = origin, x = Y:cross(Z), y = Y, z = Z, pv = vec3(0, 0, m.lo.z)})
+    return put(m, {o = origin, x = Y:cross(Z), y = Y, z = Z, pv = vec3(m.cx or 0.0, 0, m.pz or m.lo.z)})
 end
 
 local function axes(m, width)
@@ -384,7 +808,7 @@ local function spans(lo, hi, L, anchor)
         out[#out + 1] = {i = i, s0 = s0, s1 = s1, c0 = c0, c1 = c0 + w}
         c0            = c0 + w
     end
-    local n = (L - 2.0 * e > mid * 0.25) and math.max(1, math.floor((L - 2.0 * e) / mid + 0.5)) or 0
+    local n = (L - 2.0 * e > mid * 0.25) and math.max(1, round((L - 2.0 * e) / mid)) or 0
     local k = (n == 0) and L / (2.0 * e) or 1.0
     add(1, lo, lo + e, e * k)
     for _ = 1, n do add(2, lo + e, hi - e, (L - 2.0 * e) / n) end
@@ -454,7 +878,7 @@ local function split(m)
             local n       = (B - A):cross(C - A)
             local z       = (A.z + B.z + C.z) / 3.0
             if n:length() > 1e-12 and math.abs(n.z) > 0.99 * n:length() and z < mid then
-                local key   = math.floor(z * 1e3 + 0.5)
+                local key   = round(z * 1e3)
                 levels[key] = (levels[key] or 0) + n:length() / 2.0
             end
         end
@@ -555,8 +979,94 @@ local function openDoor(path)
     return doors[key] or nil
 end
 
+local function atlasOf(path)
+    local it = packOf(path)
+    return it and it.atlas or nil
+end
+
+local function rolls(path)
+    local a = atlasOf(path)
+    return a ~= nil and a.def.roll == true
+end
+
+local function drawn(path)
+    local a = atlasOf(path)
+    return a ~= nil and (a.def.parts ~= nil or a.def.mirror == true or a.def.open ~= nil)
+end
+
+local function onFace(path)
+    local a = atlasOf(path)
+    return a ~= nil and a.def.open ~= nil
+end
+
+local function variant(path, o)
+    local a = atlasOf(path)
+    if not a then return path end
+    local f    = o.frame
+    local form = o.form
+    if form == nil then form = a.form end
+    if f == nil then f = a.frame and a.frame.key end
+    if drawn(path) then f, form = false, false end
+    local c = {}
+    for _, k in ipairs({"win", "frame"}) do
+        local v = o[k .. "Color"]
+        if v == nil then c[k] = a.colors[k] elseif v then c[k] = color3(v) end
+    end
+    if drawn(path) then c.frame = nil end
+    local q  = a.def.open and AtlasWin.holeOf(a.def.rect, a.def.open, a.def.mirror, 1.0, 1.0) or {w = 1.0, h = 1.0}
+    local w  = math.max(sizeMin, math.min(sizeMax, o.w and o.w / q.w or a.w))
+    local h  = math.max(sizeMin, math.min(sizeMax, o.h and o.h / q.h or a.h))
+    local up = a.up
+    if o.up ~= nil then up = o.up and math.max(0.0, math.min(upMax, o.up)) or nil end
+    if a.def.kind ~= "doors" or a.def.shape ~= "rect" then up = nil end
+    return atlasPath(a.def.dir, a.def.id, f or "0", w, h, c, form or nil, up)
+end
+
+local function frameStyles()
+    return packs().frameList
+end
+
+local function matSrc(name)
+    return packs().matSrc[name]
+end
+
+local function readParts()
+    local d = Common.readJson(partsFile) or {}
+    if type(d.atlasItems) ~= "table" then d.atlasItems = {} end
+    d.version = 1
+    return d
+end
+
+local function addPart(kind, mat, rect, w, h, name)
+    local d     = readParts()
+    local taken = {}
+    for _, e in ipairs(d.atlasItems) do
+        if type(e) == "table" and type(e.id) == "string" then taken[e.id] = true end
+    end
+    local n = #d.atlasItems + 1
+    while taken["part" .. n] do n = n + 1 end
+    local id                        = "part" .. n
+    d.atlasItems[#d.atlasItems + 1] = {id = id, type = kind, material = mat, textureCoords = rect, sizes = {{w, h}}, name = name}
+    if not Common.writeJson(partsFile, d) then return nil end
+    models, lists, files, packed = {}, {}, {}, nil
+    return atlasPath(partsDir, id, "0", w, h)
+end
+
+local function removePart(path)
+    local a = atlasOf(path)
+    if not (a and a.def.mine) then return false end
+    local d, keep = readParts(), {}
+    for _, e in ipairs(d.atlasItems) do
+        if not (type(e) == "table" and e.id == a.def.id) then keep[#keep + 1] = e end
+    end
+    d.atlasItems = keep
+    if not Common.writeJson(partsFile, d) then return false end
+    models, lists, files, packed = {}, {}, {}, nil
+    return true
+end
+
 local function reset()
-    models, lists, files, trees, resolved, doors = {}, {}, {}, {}, {}, {}
+    models, lists, files, trees, resolved, doors, packed = {}, {}, {}, {}, {}, {}, nil
 end
 
 -- =============================================================================
@@ -577,6 +1087,21 @@ M.layout     = layout
 M.size       = size
 M.hole       = hole
 M.sill       = sill
+M.shape      = shape
+M.flat       = flat
+M.drawn      = drawn
+M.onFace     = onFace
+M.copied     = copied
+M.packMat    = packMat
+M.listed     = listed
+M.atlases    = atlases
+M.customs    = customs
+M.custom     = custom
+M.packKinds  = packKinds
+M.packRoot   = packRoot
+M.libFile    = libFile
+M.objDir     = objDir
+M.outline    = outline
 M.list       = list
 M.label      = label
 M.put        = put
@@ -591,7 +1116,20 @@ M.extent     = extent
 M.awningOver = awningOver
 M.openDoor   = openDoor
 M.hallMin    = hallMin
+M.upMax      = upMax
 M.darkMat    = darkMat
 M.reset      = reset
+M.atlasOf    = atlasOf
+M.rolls      = rolls
+M.tagsOf     = tagsOf
+M.variant    = variant
+M.frames     = frameStyles
+M.matSrc     = matSrc
+M.addPart    = addPart
+M.removePart = removePart
+M.partsFile  = partsFile
+M.packKits   = packKits
+M.atlasPath  = atlasPath
+M.hexColor   = hexColor
 
 return M

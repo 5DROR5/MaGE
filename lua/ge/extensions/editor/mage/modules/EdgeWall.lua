@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - edge wall
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -224,12 +224,6 @@ local function earClip(xy)
     return tris
 end
 
-local function copyRow(r)
-    local out = {}
-    for k, v in pairs(r) do out[k] = v end
-    return out
-end
-
 local function insetRow(r, inset, h)
     local nc     = #r.pts
     local p0, pn = r.pts[1], r.pts[nc]
@@ -262,7 +256,7 @@ local function insetRow(r, inset, h)
         local ref = p0 + (pn - p0) * f
         return r.ch + h - (p - ref):dot(r.up)
     end
-    local out = copyRow(r)
+    local out = shallowcopy(r)
     out.pts   = pts
     out.lift1 = lift(pts[1])
     out.liftN = lift(pts[#pts])
@@ -274,7 +268,7 @@ local function overhangRow(r, half, h)
     local pts = {r.pts[1] + r.sideL * half}
     for c = 1, nc do pts[#pts + 1] = r.pts[c] end
     pts[#pts + 1] = r.pts[nc] + r.sideR * half
-    local out  = copyRow(r)
+    local out  = shallowcopy(r)
     out.pts    = pts
     out.lift1  = r.ch + h
     out.liftN  = r.ch + h

@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - geometry settings
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -18,6 +18,8 @@ M.faceSign  = -1
 M.smoothing = {
     segLen     = 0.75,
     maxTurnDeg = 4.0,
+    minTail    = 0.25,
+    pinch      = true,
 }
 
 M.cr = {

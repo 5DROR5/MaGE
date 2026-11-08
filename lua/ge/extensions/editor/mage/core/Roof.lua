@@ -1,12 +1,13 @@
 -- =============================================================================
 -- MaGE - pitched roofs over a building floor
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M = {}
 
 local Window = require("editor/mage/core/Window")
+local C      = require("editor/mage/core/Common")
 
 -- =============================================================================
 -- CONSTANTS
@@ -22,13 +23,6 @@ local down  = vec3(0, 0, -1)
 -- FRAMES
 -- =============================================================================
 
-local function horiz(v)
-    local o = vec3(v.x, v.y, 0)
-    local l = o:length()
-    if l < 1e-9 then return o end
-    return o / l
-end
-
 local function frames(stations, nc, np, tangents, grow, lift)
     local out, s = {}, 0.0
     for i = 1, np do
@@ -36,7 +30,7 @@ local function frames(stations, nc, np, tangents, grow, lift)
         local w    = vec3(L.x - R.x, L.y - R.y, 0)
         local c    = vec3((R.x + L.x) / 2.0, (R.y + L.y) / 2.0, 0)
         if i > 1 then s = s + (c - out[i - 1].c):length() end
-        out[i] = {c = c, u = horiz(w), h = w:length() / 2.0 + grow, zr = R.z + lift, zl = L.z + lift, s = s, t = horiz(tangents[i]), lift = lift}
+        out[i] = {c = c, u = C.horiz(w), h = w:length() / 2.0 + grow, zr = R.z + lift, zl = L.z + lift, s = s, t = C.horiz(tangents[i]), lift = lift}
     end
     return out
 end
@@ -53,8 +47,8 @@ local function sample(F, s)
     while k < n - 1 and F[k + 1].s < s do k = k + 1 end
     local a, b = F[k], F[k + 1]
     local f    = (b.s - a.s > 1e-9) and (s - a.s) / (b.s - a.s) or 0.0
-    return {c = a.c + (b.c - a.c) * f, u = horiz(a.u + (b.u - a.u) * f), h = a.h + (b.h - a.h) * f,
-            zr = a.zr + (b.zr - a.zr) * f, zl = a.zl + (b.zl - a.zl) * f, t = horiz(a.t + (b.t - a.t) * f), lift = a.lift}
+    return {c = a.c + (b.c - a.c) * f, u = C.horiz(a.u + (b.u - a.u) * f), h = a.h + (b.h - a.h) * f,
+            zr = a.zr + (b.zr - a.zr) * f, zl = a.zl + (b.zl - a.zl) * f, t = C.horiz(a.t + (b.t - a.t) * f), lift = a.lift}
 end
 
 local function zTop(fr, d)
@@ -164,7 +158,7 @@ local function cap(ctx, sm, pts, tn, uv, capW, capH)
     local fr = {}
     for k, p in ipairs(pts) do
         local a, b = pts[math.max(1, k - 1)], pts[math.min(#pts, k + 1)]
-        local t    = horiz(b - a)
+        local t    = C.horiz(b - a)
         local u    = vec3(-t.y, t.x, 0)
         fr[k]      = {l = p - u * capW - vec3(0, 0, capW * tn), r = p + u * capW - vec3(0, 0, capW * tn), t = p + vec3(0, 0, capH), u = u}
     end
@@ -181,7 +175,7 @@ local function cap(ctx, sm, pts, tn, uv, capW, capH)
     end
     for _, e in ipairs({{1, 2}, {#pts, #pts - 1}}) do
         local f = fr[e[1]]
-        ctx.emit(sm, {f.l, f.r, f.t}, {uv(0.0, -capW), uv(0.0, capW), uv(capH, 0.0)}, horiz(pts[e[1]] - pts[e[2]]))
+        ctx.emit(sm, {f.l, f.r, f.t}, {uv(0.0, -capW), uv(0.0, capW), uv(capH, 0.0)}, C.horiz(pts[e[1]] - pts[e[2]]))
     end
 end
 
@@ -214,11 +208,11 @@ local function trough(ctx, sm, run, su)
     local lo = vec3(0, 0, gut.h)
     local s  = 0.0
     for j = 1, #run - 1 do
-        local A, B = run[j], run[j + 1]
-        local l    = (B.p - A.p):length()
-        local u0   = s / su
-        local u1   = (s + l) / su
-        s          = s + l
+        local A, B           = run[j], run[j + 1]
+        local l              = (B.p - A.p):length()
+        local u0             = s / su
+        local u1             = (s + l) / su
+        s                    = s + l
         local ai, bi, ao, bo = A.p, B.p, A.p + A.o * gut.w, B.p + B.o * gut.w
         local o              = (A.o + B.o):normalized()
         ctx.emit(sm, {ao, bo, bo - lo, ao - lo}, {{u0, 0.0}, {u1, 0.0}, {u1, 1.0}, {u0, 1.0}}, o)
@@ -383,10 +377,44 @@ local function build(m, stations, ctx)
     if ctx.gutter then gutters(ctx, sp, secs, slab) end
 end
 
+local function under(m, stations, ctx)
+    local F = frames(stations, ctx.nc, ctx.np, ctx.tangents, ctx.grow or 0.0, ctx.lift or 0.0)
+    local L = F[#F].s
+    if L < eps or #F < 2 then return nil end
+    local sp     = spec(m, L, ctx.grow or 0.0, ctx.cut)
+    local thick  = Window.modValue(m, "thick")
+    local tn     = math.tan(math.rad(Window.modValue(m, "pitch")))
+    local sa, sb = sp.wa - sp.oa, sp.wb + sp.ob
+    return function(q)
+        local best, s = math.huge, 0.0
+        for i = 1, #F - 1 do
+            local a, b = F[i].c, F[i + 1].c
+            local dx   = b.x - a.x
+            local dy   = b.y - a.y
+            local l2   = dx * dx + dy * dy
+            local raw  = (l2 > 1e-12) and ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2 or 0.0
+            local t    = math.max(0.0, math.min(1.0, raw))
+            local d    = (q.x - a.x - dx * t) ^ 2 + (q.y - a.y - dy * t) ^ 2
+            if d < best then
+                best, s = d, F[i].s + (F[i + 1].s - F[i].s) * t
+                if raw < 0.0 and i == 1 then s = raw * math.sqrt(l2) end
+                if raw > 1.0 and i == #F - 1 then s = F[i].s + raw * math.sqrt(l2) end
+            end
+        end
+        if s < sa - eps or s > sb + eps then return nil end
+        local fr     = sample(F, s)
+        local d      = (q.x - fr.c.x) * fr.u.x + (q.y - fr.c.y) * fr.u.y
+        local dA, dB = span(sp, fr, s)
+        if d < dA - eps or d > dB + eps then return nil end
+        return zTop(fr, d) + tn * math.min(rise(sp, fr, d), hipAt(sp, s)) - thick
+    end
+end
+
 -- =============================================================================
 -- PUBLIC API
 -- =============================================================================
 
 M.build = build
+M.under = under
 
 return M

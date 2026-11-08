@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - MeshRoad overlap
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -150,10 +150,22 @@ local function heightsAt(pr, x, y)
     return planeZ(pr.p, x, y), planeZ(pr.b, x, y)
 end
 
-local function gridKeys(box, fn)
+local function cellKey(ix, iy)
+    return (ix + 2 ^ 20) * 2 ^ 21 + (iy + 2 ^ 20)
+end
+
+local function gridAdd(grid, box, idx)
     local g = config.gridSize
     for ix = math.floor(box.lx / g), math.floor(box.hx / g) do
-        for iy = math.floor(box.ly / g), math.floor(box.hy / g) do fn(ix .. ":" .. iy) end
+        for iy = math.floor(box.ly / g), math.floor(box.hy / g) do
+            local k = cellKey(ix, iy)
+            local l = grid[k]
+            if not l then
+                l       = {}
+                grid[k] = l
+            end
+            l[#l + 1] = idx
+        end
     end
 end
 
@@ -182,11 +194,7 @@ local function surfaceOf(meshes)
                             lx = math.min(a.x, b.x, c.x), ly = math.min(a.y, b.y, c.y),
                             hx = math.max(a.x, b.x, c.x), hy = math.max(a.y, b.y, c.y)}}
                         tris[#tris + 1] = t
-                        local idx = #tris
-                        gridKeys(t.box, function(key)
-                            grid[key] = grid[key] or {}
-                            grid[key][#grid[key] + 1] = idx
-                        end)
+                        gridAdd(grid, t.box, #tris)
                     end
                 end
             end
@@ -198,7 +206,7 @@ end
 
 local function column(surf, x, y, fn)
     local g    = config.gridSize
-    local list = surf.grid[math.floor(x / g) .. ":" .. math.floor(y / g)]
+    local list = surf.grid[cellKey(math.floor(x / g), math.floor(y / g))]
     if not list then return end
     local eps = 1e-6
     for _, idx in ipairs(list) do
@@ -270,13 +278,13 @@ local function solidOf(build, meshes)
         end
     end
     local grid = {}
+    local box  = {lx = math.huge, ly = math.huge, hx = -math.huge, hy = -math.huge}
     for idx, pr in ipairs(prisms) do
-        gridKeys(pr.box, function(k)
-            grid[k] = grid[k] or {}
-            grid[k][#grid[k] + 1] = idx
-        end)
+        gridAdd(grid, pr.box, idx)
+        box.lx, box.ly = math.min(box.lx, pr.box.lx), math.min(box.ly, pr.box.ly)
+        box.hx, box.hy = math.max(box.hx, pr.box.hx), math.max(box.hy, pr.box.hy)
     end
-    return {prisms = prisms, grid = grid, surface = surfaceOf(meshes)}
+    return {prisms = prisms, grid = grid, box = box, surface = surfaceOf(meshes)}
 end
 
 -- =============================================================================
@@ -341,15 +349,20 @@ end
 
 local function candidates(solid, box)
     local seen, cand = {}, {}
-    gridKeys({lx = box.lx - config.edgeTol, ly = box.ly - config.edgeTol,
-              hx = box.hx + config.edgeTol, hy = box.hy + config.edgeTol}, function(k)
-        for _, idx in ipairs(solid.grid[k] or {}) do
-            if not seen[idx] then
-                seen[idx]       = true
-                cand[#cand + 1] = idx
+    local g, t       = config.gridSize, config.edgeTol
+    for ix = math.floor((box.lx - t) / g), math.floor((box.hx + t) / g) do
+        for iy = math.floor((box.ly - t) / g), math.floor((box.hy + t) / g) do
+            local l = solid.grid[cellKey(ix, iy)]
+            if l then
+                for _, idx in ipairs(l) do
+                    if not seen[idx] then
+                        seen[idx]       = true
+                        cand[#cand + 1] = idx
+                    end
+                end
             end
         end
-    end)
+    end
     table.sort(cand)
     return cand
 end
@@ -696,7 +709,16 @@ local function mergePair(t1, t2)
 end
 
 local function clipSubmesh(sm, solid, winner)
-    local f    = sm.faces
+    local f  = sm.faces
+    local mb = {lx = math.huge, ly = math.huge, hx = -math.huge, hy = -math.huge}
+    for _, c in ipairs(f) do
+        local v = sm.verts[c.v + 1]
+        if v.x < mb.lx then mb.lx = v.x end
+        if v.y < mb.ly then mb.ly = v.y end
+        if v.x > mb.hx then mb.hx = v.x end
+        if v.y > mb.hy then mb.hy = v.y end
+    end
+    if not boxHit(mb, solid.box, config.margin) then return sm end
     local tris = {}
     for k = 1, #f - 2, 3 do tris[#tris + 1] = {corner(sm, f[k]), corner(sm, f[k + 1]), corner(sm, f[k + 2])} end
     local groups, i = {}, 1
@@ -712,7 +734,8 @@ local function clipSubmesh(sm, solid, winner)
     end
     local changed = false
     for _, g in ipairs(groups) do
-        local result, flicker = clipTriangle(g.poly, solid, winner)
+        local result, flicker = nil, false
+        if boxHit(polyBox(g.poly), solid.box, config.margin) then result, flicker = clipTriangle(g.poly, solid, winner) end
         g.result              = result
         if result then
             if not flicker then
@@ -790,12 +813,23 @@ local function build(road, p, buildFn, cache)
     return meshes, self.err
 end
 
+local function buildAs(road, as, p, buildFn, cache)
+    local meshes, err = buildFn(as)
+    if not meshes then return nil, err end
+    for _, nb in ipairs(p and p.neighbors[road] or {}) do
+        local other = built(nb, buildFn, cache or {})
+        if other.solid then meshes = clipMeshes(meshes, other.solid, wins(road, nb)) end
+    end
+    return meshes, err
+end
+
 -- =============================================================================
 -- PUBLIC API
 -- =============================================================================
 
-M.plan  = plan
-M.build = build
-M.wins  = wins
+M.plan    = plan
+M.build   = build
+M.buildAs = buildAs
+M.wins    = wins
 
 return M

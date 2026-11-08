@@ -1,12 +1,13 @@
 -- =============================================================================
 -- MaGE - trims built from a section: swept along the wall, stretched up a corner, or made stone by stone
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M = {}
 
 local Profiles = require("editor/mage/config/Profiles")
+local Common   = require("editor/mage/core/Common")
 
 -- =============================================================================
 -- CONSTANTS
@@ -56,7 +57,7 @@ local function band(d, h)
 end
 
 local function flatBand(d, h)
-    local key = math.floor(d * 1e4 + 0.5) .. "x" .. math.floor(h * 1e4 + 0.5)
+    local key = round(d * 1e4) .. "x" .. round(h * 1e4)
     bands[key] = bands[key] or band(d, h)
     return bands[key]
 end
@@ -106,6 +107,11 @@ local function list(key)
     return names[key] or {}
 end
 
+local function tagsOf(name)
+    local p = find(name)
+    return {(p and p.own) and "MaGE" or "Building Architect", Common.styleTag(name)}
+end
+
 local function extent(key, dae)
     local p, kind = of(key, dae)
     if kind == "line" then return p.d, p.h end
@@ -123,7 +129,7 @@ local function extent(key, dae)
 end
 
 local function label(name)
-    local p = find(name)
+    local p    = find(name)
     local w, h = tostring(name):match("_(%d+)[xX](%d+)$")
     local base = tostring(name):gsub("_%d+[xX]%d+$", "")
     if p and p.own then base = "MaGE " .. base end
@@ -184,7 +190,7 @@ local function area(poly)
 end
 
 local function inside(p, a, b, c)
-    local function side(u, v, w) return (v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1]) end
+    local side = Common.side
     return side(a, b, p) >= 0 and side(b, c, p) >= 0 and side(c, a, p) >= 0
 end
 
@@ -198,7 +204,7 @@ local function earcut(poly)
     end
     local guard = 0
     while #idx > 3 and guard < 1000 do
-        guard = guard + 1
+        guard     = guard + 1
         local cut = false
         for k = 1, #idx do
             local ia, ib, ic = idx[(k - 2) % #idx + 1], idx[k], idx[k % #idx + 1]
@@ -228,7 +234,7 @@ end
 
 local function capOf(p)
     if caps[p] then return caps[p] end
-    local function key(q) return math.floor(q[1] * 1e4 + 0.5) .. "," .. math.floor(q[2] * 1e4 + 0.5) end
+    local function key(q) return round(q[1] * 1e4) .. "," .. round(q[2] * 1e4) end
     local nodes, links = {}, {}
     for _, g in ipairs(p.segs) do
         local ka, kb = key(g.a), key(g.b)
@@ -239,13 +245,9 @@ local function capOf(p)
         end
     end
     local seen, best = {}, {}
-    local order      = {}
-    for k in pairs(nodes) do order[#order + 1] = k end
-    table.sort(order)
+    local order      = tableKeysSorted(nodes)
     local function degree(k)
-        local n = 0
-        for _ in pairs(links[k]) do n = n + 1 end
-        return n
+        return tableSize(links[k])
     end
     for pass = 1, 2 do
         for _, k0 in ipairs(order) do
@@ -255,9 +257,7 @@ local function capOf(p)
                     seen[k]          = true
                     chain[#chain + 1] = {k = k, q = nodes[k]}
                     local nxt        = nil
-                    local cand       = {}
-                    for j in pairs(links[k]) do cand[#cand + 1] = j end
-                    table.sort(cand)
+                    local cand       = tableKeysSorted(links[k])
                     for _, j in ipairs(cand) do
                         if not seen[j] then
                             nxt = j
@@ -401,8 +401,7 @@ end
 
 local function cross(a, b, z)
     local t = (z - a.p.z) / (b.p.z - a.p.z)
-    local function mix(x, y) return x and y and {u = x.u + (y.u - x.u) * t, v = x.v + (y.v - x.v) * t} end
-    return {p = a.p + (b.p - a.p) * t, n = (a.n + (b.n - a.n) * t):normalized(), uv = mix(a.uv, b.uv), uv2 = mix(a.uv2, b.uv2)}
+    return {p = a.p + (b.p - a.p) * t, n = (a.n + (b.n - a.n) * t):normalized(), uv = Common.uvMix(a.uv, b.uv, t), uv2 = Common.uvMix(a.uv2, b.uv2, t)}
 end
 
 local function keepSide(poly, z, below)
@@ -417,7 +416,7 @@ local function keepSide(poly, z, below)
 end
 
 local function chains(segs)
-    local function spot(v) return math.floor(v.x * 1e4 + 0.5) .. "," .. math.floor(v.y * 1e4 + 0.5) end
+    local function spot(v) return round(v.x * 1e4) .. "," .. round(v.y * 1e4) end
     local ends, used, out = {}, {}, {}
     for i, sg in ipairs(segs) do
         for _, e in ipairs({sg[1], sg[2]}) do
@@ -627,7 +626,7 @@ end
 local function quoin(bk, p, c, z0, H, o)
     local kd, kl  = o.kd or 1.0, o.kl or 1.0
     local pitch   = o.pitch or p.pitch
-    local count   = math.max(1, math.floor(H / pitch + 0.5))
+    local count   = math.max(1, round(H / pitch))
     local step    = H / count
     local joint   = math.min(p.joint, step * 0.3)
     local bevel   = math.min(p.bevel, (step - joint) * 0.3)
@@ -700,7 +699,7 @@ local function panel(bk, A, B, za, zb, holes, n, depth, u0)
     local dir  = vec3(B.x - A.x, B.y - A.y, 0)
     local L    = dir:length()
     if L < 1e-6 then return end
-    dir        = dir * (1.0 / L)
+    dir          = dir * (1.0 / L)
     local ts, zs = {0.0, L}, {za, zb}
     for _, h in ipairs(holes) do
         ts[#ts + 1], ts[#ts + 2] = h[1], h[2]
@@ -785,12 +784,12 @@ end
 -- =============================================================================
 
 M.defaults = defaults
-M.nameOf   = nameOf
 M.find     = find
 M.of       = of
 M.list     = list
 M.extent   = extent
 M.label    = label
+M.tagsOf   = tagsOf
 M.sweep    = sweep
 M.grate    = grate
 M.upright  = upright

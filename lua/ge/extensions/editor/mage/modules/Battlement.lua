@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - battlements
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -41,9 +41,7 @@ local fieldDefs = {
 }
 
 local function defaults()
-    local out = {}
-    for k, v in pairs(config.dimensions) do out[k] = v end
-    return out
+    return shallowcopy(config.dimensions)
 end
 
 -- =============================================================================
@@ -63,7 +61,7 @@ local function shifted(length, m, g, shift)
 end
 
 local function gapEnds(length, m, g)
-    local n     = math.max(1, math.floor((length - g) / (m + g) + 0.5))
+    local n     = math.max(1, round((length - g) / (m + g)))
     local scale = length / (n * m + (n + 1) * g)
     local out   = {}
     for i = 0, n - 1 do
@@ -80,7 +78,7 @@ local function layout(length, dims)
     if math.abs(sh) > 1e-6 then return shifted(length, m, g, sh) end
     if (dims.ends or 0) >= 0.5 and length > m + 2.0 * g then return gapEnds(length, m, g) end
     if length <= m then return {{0.0, length}} end
-    local n     = math.max(1, math.floor((length + g) / (m + g) + 0.5))
+    local n     = math.max(1, round((length + g) / (m + g)))
     local scale = length / (n * m + (n - 1) * g)
     local out   = {}
     local s     = 0.0
@@ -119,7 +117,6 @@ G.registerFeature(feature)
 -- PUBLIC API
 -- =============================================================================
 
-M.feature  = feature
 M.defaults = defaults
 M.layout   = layout
 

@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - Building Architect capture
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -32,7 +32,12 @@ local wallFile    = "wall.mat.json"
 local batMatFiles = {wallFile, "top.mat.json"}
 local liveNames   = {adesc = true, dforest = true, fdata = true, cedit = true}
 local texPrefix   = "mage_tex_"
+local vanPrefix   = "mage_van_"
+local vanFile     = "/lua/ge/extensions/editor/mage/config/vanilla_walls.json"
 local scanFile    = "/temp/mage/textures.json"
+local atlasDir    = "/materials/atlas/"
+local atlasTag    = "mage_tex_atlas_"
+local artKey      = "@art"
 local batTex      = {cladding_zinc = "t_metal_cladded_zinc"}
 local batWalls    = {"cladding_zinc_bat", "m_bricks_01_bat", "m_concrete_cinderblock_01_bat", "m_greybox_base_bat", "m_plaster_float_bat",
                      "m_plaster_raw_dirty_01_bat", "m_plaster_worn_01_bat", "m_stonebrick_eroded_01_bat", "m_stonebrick_mixed_02_bat",
@@ -44,11 +49,14 @@ local batTops     = {"m_plaster_float_bat", "m_plaster_raw_dirty_01_bat", "m_pla
 -- STATE
 -- =============================================================================
 
-local defs    = nil
-local fixedAt = nil
-local texs    = nil
-local texAll  = nil
-local scan    = nil
+local defs     = nil
+local fixedAt  = nil
+local texs     = nil
+local texAll   = nil
+local atlasAll = nil
+local scan     = nil
+local van      = nil
+local vanSrc   = {}
 
 -- =============================================================================
 -- LIVE STATE
@@ -108,13 +116,6 @@ end
 -- MATERIALS
 -- =============================================================================
 
-local function copy(t)
-    if type(t) ~= "table" then return t end
-    local r = {}
-    for k, v in pairs(t) do r[k] = copy(v) end
-    return r
-end
-
 local function batDir()
     return batMatDir
 end
@@ -130,8 +131,8 @@ end
 local function gameDef(base)
     for _, f in ipairs({gameMatDir .. base .. "/main.materials.json", gameMatDir .. "main.materials.json"}) do
         local d = C.readJson(f)
-        if type(d) == "table" and type(d[base]) == "table" and type(d[base].Stages) == "table" then
-            local def = copy(d[base])
+        if d and type(d[base]) == "table" and type(d[base].Stages) == "table" then
+            local def = deepcopy(d[base])
             local dir = f:match("^(.*/)[^/]*$")
             for _, st in ipairs(def.Stages) do
                 for k, v in pairs(type(st) == "table" and st or {}) do
@@ -199,7 +200,7 @@ end
 
 local function usable(def)
     if type(def) ~= "table" then return false end
-    local probe = copy(def)
+    local probe = deepcopy(def)
     absolute(probe)
     return not broken(probe)
 end
@@ -246,7 +247,7 @@ local function store(list)
     if not levelPath then return false end
     local out = {}
     for _, e in ipairs(list) do
-        local d         = copy(e.def)
+        local d         = deepcopy(e.def)
         d.name, d.mapTo = e.name, e.name
         d.persistentId  = nil
         absolute(d)
@@ -311,7 +312,7 @@ local function levelsKey(levels)
         local st        = FS:stat("/levels/" .. l)
         parts[#parts + 1] = l .. ":" .. tostring(st and st.modtime)
     end
-    return "2|" .. table.concat(parts, "|")
+    return "3|" .. table.concat(parts, "|")
 end
 
 local function rooted(f)
@@ -327,19 +328,45 @@ local function authored(st, dir)
                 if v:sub(1, 2) == "./" then v = dir .. v:sub(3) elseif not v:find("/") then v = dir .. v end
                 if exists(v) then out[k] = v end
             elseif not k:find("Map$") then
-                out[k] = copy(v)
+                out[k] = deepcopy(v)
             end
         end
     end
     return out
 end
 
-local function readOpacity(path, idx, own)
+local function colorOf(st, dir)
+    for _, k in ipairs({"baseColorMap", "colorMap", "diffuseMap"}) do
+        local v = st[k]
+        if type(v) == "string" and v ~= "" then
+            if v:sub(1, 2) == "./" then v = dir .. v:sub(3) elseif not v:find("/") then v = dir .. v end
+            return v
+        end
+    end
+    return nil
+end
+
+local function wholeDef(def, dir)
+    local d = {class = "Material", Stages = {}}
+    for k, v in pairs(def) do
+        if type(k) == "string" and k ~= "Stages" and k ~= "name" and k ~= "mapTo" and k ~= "persistentId" and k ~= "internalName" then d[k] = deepcopy(v) end
+    end
+    for i = 1, 4 do d.Stages[i] = type(def.Stages[i]) == "table" and authored(def.Stages[i], dir) or {} end
+    return d
+end
+
+local function readOpacity(path, idx, own, found)
     local ok, d = pcall(jsonDecode, ((readFile(path) or ""):gsub("^\239\187\191", "")))
     if not ok or type(d) ~= "table" then return end
     local dir = path:match("^(.*/)[^/]*$") or "/"
-    for _, def in pairs(d) do
+    for key, def in pairs(d) do
         if type(def) == "table" and type(def.Stages) == "table" then
+            local name = (type(def.name) == "string" and def.name) or (type(key) == "string" and key) or nil
+            local col  = name and type(def.Stages[1]) == "table" and colorOf(def.Stages[1], dir)
+            if col then
+                found.colors[name] = col
+                if col:lower():find(atlasDir, 1, true) and not found.atlases[name] then found.atlases[name] = {def = wholeDef(def, dir), path = col} end
+            end
             local solid = Texture.jsonOpacity(def) == "opaque"
             for i, st in ipairs(def.Stages) do
                 if type(st) == "table" then
@@ -360,8 +387,22 @@ local function readOpacity(path, idx, own)
 end
 
 local function scanLevel(lvl)
-    local dir, own = "/levels/" .. lvl .. "/", {}
-    for _, f in ipairs(FS:findFiles(dir, "*.materials.json", -1, true, false) or {}) do readOpacity(rooted(f), scan.idx, own) end
+    local art      = lvl == artKey
+    local dir, own = art and "/art/" or ("/levels/" .. lvl .. "/"), {}
+    local found    = {colors = {}, atlases = {}}
+    for _, f in ipairs(FS:findFiles(dir, "*.materials.json", -1, true, false) or {}) do readOpacity(rooted(f), scan.idx, own, found) end
+    for name, a in pairs(found.atlases) do
+        local nm = atlasTag .. name:lower():gsub("[^%w_]", "_")
+        if not scan.raw[nm] then scan.raw[nm] = {name = nm, def = a.def, path = a.path, lvl = lvl, base = name:lower(), src = name, atlas = true} end
+    end
+    for _, f in ipairs(FS:findFiles(dir, "managedDecalData.json", -1, true, false) or {}) do
+        for _, d in pairs(C.readJson(rooted(f)) or {}) do
+            local fr  = type(d) == "table" and type(d.material) == "string" and C.frames(d)
+            local col = fr and found.colors[d.material]
+            if col and not scan.frames[Texture.stemOf(col)] then scan.frames[Texture.stemOf(col)] = fr end
+        end
+    end
+    if art then return end
     for _, pat in ipairs({"*_d.*", "*_b.color.*"}) do
         for _, f in ipairs(FS:findFiles(dir, pat, -1, true, false) or {}) do
             local path          = rooted(f)
@@ -391,11 +432,13 @@ local function scanStart()
     local levels = levelNames()
     local cache  = C.readJson(scanFile)
     local key    = levelsKey(levels)
+    levels[#levels + 1] = artKey
     if cache and cache.key == key and type(cache.raw) == "table" then
-        scan = {levels = levels, key = key, at = #levels + 1, raw = cache.raw, idx = type(cache.idx) == "table" and cache.idx or {}, done = true, ver = 1}
+        scan = {levels = levels, key = key, at = #levels + 1, raw = cache.raw, idx = type(cache.idx) == "table" and cache.idx or {},
+                frames = type(cache.frames) == "table" and cache.frames or {}, done = true, ver = 1}
         return scan
     end
-    scan = {levels = levels, key = key, at = 1, raw = {}, idx = {}, done = #levels == 0, ver = 1}
+    scan = {levels = levels, key = key, at = 1, raw = {}, idx = {}, frames = {}, done = false, ver = 1}
     return scan
 end
 
@@ -406,7 +449,7 @@ local function scanStep()
     sc.at, sc.ver = sc.at + 1, sc.ver + 1
     if sc.at > #sc.levels then
         sc.done = true
-        C.writeJson(scanFile, {key = sc.key, raw = sc.raw, idx = sc.idx})
+        C.writeJson(scanFile, {key = sc.key, raw = sc.raw, idx = sc.idx, frames = sc.frames})
     end
     return sc.done
 end
@@ -425,7 +468,7 @@ local function allTextures()
     texAll     = {ver = sc.ver}
     local here = (C.levelDir() or ""):lower()
     for _, e in pairs(sc.raw) do
-        if not here:find("/levels/" .. e.lvl:lower() .. "/", 1, true) then
+        if not e.atlas and not here:find("/levels/" .. e.lvl:lower() .. "/", 1, true) then
             local axes, set = Texture.axesOf(e.base)
             texAll[#texAll + 1] = {name = e.name, def = e.def, axes = set, kinds = #axes, path = e.path,
                                    solid = sc.idx[Texture.stemOf(e.path)] ~= false,
@@ -434,6 +477,26 @@ local function allTextures()
     end
     table.sort(texAll, function(a, b) return a.label < b.label end)
     return texAll
+end
+
+local function framesFor(path)
+    if type(path) ~= "string" then return nil end
+    return scanStart().frames[Texture.stemOf(path)]
+end
+
+local function atlasTextures()
+    local sc = scanStart()
+    if atlasAll and atlasAll.ver == sc.ver then return atlasAll end
+    atlasAll   = {ver = sc.ver}
+    local here = (C.levelDir() or ""):lower()
+    for _, e in pairs(sc.raw) do
+        if e.atlas and not here:find("/levels/" .. e.lvl:lower() .. "/", 1, true) then
+            local from         = (e.lvl == artKey) and tr("game") or e.lvl
+            atlasAll[#atlasAll + 1] = {name = e.name, src = e.src, path = e.path, frames = framesFor(e.path), label = e.base:gsub("_", " ") .. " (" .. from .. ")"}
+        end
+    end
+    table.sort(atlasAll, function(a, b) return a.label < b.label end)
+    return atlasAll
 end
 
 local function textures()
@@ -456,8 +519,17 @@ end
 
 local function useTex(name)
     if not scanStart().raw[name] then scanAll() end
-    for _, e in ipairs(allTextures()) do
-        if e.name == name then return store({e}) and ("@" .. name) or nil end
+    local e = scan.raw[name]
+    if not e then return nil end
+    if e.atlas then
+        if scenetree.findObject(e.src) then return "@" .. e.src end
+        for _, a in ipairs(atlasTextures()) do
+            if a.name == name then return store({e}) and ("@" .. name) or nil end
+        end
+        return nil
+    end
+    for _, t in ipairs(allTextures()) do
+        if t.name == name then return store({t}) and ("@" .. name) or nil end
     end
     return nil
 end
@@ -473,7 +545,7 @@ local function unstore(names)
 end
 
 local function isTex(name)
-    return type(name) == "string" and name:sub(1, #texPrefix) == texPrefix
+    return type(name) == "string" and name:startswith(texPrefix)
 end
 
 local function repair()
@@ -482,13 +554,13 @@ local function repair()
     fixedAt    = levelPath
     local file = levelPath .. mr.daeDir .. matFile
     local cur  = C.readJson(file)
-    if type(cur) ~= "table" then return 0 end
+    if not cur then return 0 end
     local fixed, stale = {}, {}
     for name, def in pairs(cur) do
-        local base = type(name) == "string" and type(def) == "table" and name:sub(1, #matPrefix) == matPrefix and name:sub(#matPrefix + 1)
+        local base = type(name) == "string" and type(def) == "table" and name:startswith(matPrefix) and name:sub(#matPrefix + 1)
         local new  = base and batDefs().byName[base]
         if new and broken(def) and usable(new) then
-            local d         = copy(new)
+            local d         = deepcopy(new)
             d.name, d.mapTo = name, name
             d.persistentId  = nil
             absolute(d)
@@ -503,7 +575,7 @@ local function repair()
         for _, name in ipairs(stale) do
             local e = scan.raw[name]
             if e and not broken(e.def) then
-                local d         = copy(e.def)
+                local d         = deepcopy(e.def)
                 d.name, d.mapTo = name, name
                 fixed[#fixed + 1] = {name = name, old = cur[name], new = d}
                 cur[name]         = d
@@ -540,30 +612,128 @@ function mr.batMat(mat)
         if type(def) == "table" and broken(def) then return nil end
         return mat
     end
-    if type(mat) ~= "string" or mat:sub(1, #matPrefix) ~= matPrefix or mat:sub(-4) ~= "_bat" then return mat end
+    if type(mat) ~= "string" or not mat:startswith(matPrefix) or mat:sub(-4) ~= "_bat" then return mat end
     local name = mat:sub(#matPrefix + 1)
     repair()
     if batDefs().byName[name] then return mat end
     return scenetree.findObject(name) and name or nil
 end
 
+-- =============================================================================
+-- VANILLA WALLS
+-- =============================================================================
+
+local function vanilla()
+    if van then return van end
+    van        = {list = {}, byName = {}, byMat = {}}
+    local data = C.readJson(vanFile) or {}
+    for name, e in pairs(type(data.materials) == "table" and data.materials or {}) do
+        if type(name) == "string" and type(e) == "table" and type(e.src) == "string" and type(e.sizes) == "table" then
+            local sizes = {}
+            for _, sz in ipairs(e.sizes) do
+                local u = type(sz) == "table" and tonumber(sz[1])
+                local v = type(sz) == "table" and tonumber(sz[2])
+                if u and v and u > 0 and v > 0 then sizes[#sizes + 1] = {u = u, v = v, rot = Texture.turnOf(sz[3])} end
+            end
+            local r    = type(e.cell) == "table" and e.cell or nil
+            local cell = r and C.cell({1, 1, 0, 0, 1, 1, 0, r[1], r[2], r[3], r[4]}) or nil
+            local mat  = type(e.mat) == "string" and e.mat or name
+            if cell and not cell[8] then cell = nil end
+            local bays = cell and tonumber(e.bays)
+            if bays and (bays ~= math.floor(bays) or bays < 2 or bays > 64) then bays = nil end
+            if #sizes > 0 and (cell or not r) then
+                local d                 = {name = name, mat = mat, src = e.src, img = type(e.img) == "string" and e.img or nil, sizes = sizes, cell = cell,
+                                           bays = bays, group = type(e.group) == "string" and e.group or nil}
+                van.list[#van.list + 1] = d
+                van.byName[name]        = d
+                van.byMat[mat]          = van.byMat[mat] or d
+            end
+        end
+    end
+    return van
+end
+
+local function vanDef(name)
+    local e = vanilla().byName[name] or vanilla().byMat[name]
+    if not e then return nil end
+    if vanSrc[e.src] == nil then vanSrc[e.src] = C.readJson(e.src) or false end
+    local def = vanSrc[e.src] and C.matDef(vanSrc[e.src], e.mat)
+    return type(def) == "table" and def or nil, e
+end
+
+local function needsCopy(def)
+    for i, st in ipairs(type(def.Stages) == "table" and def.Stages or {}) do
+        if type(st) == "table" and (st.instanceDiffuse == true or (i > 1 and C.secondUv(st))) then return true end
+    end
+    return false
+end
+
+local function plain(def, dir)
+    local stages = type(def.Stages) == "table" and def.Stages or {}
+    local cut    = #stages + 1
+    for i = 2, #stages do
+        if cut > #stages and type(stages[i]) == "table" and C.secondUv(stages[i]) then cut = i end
+    end
+    for i = cut, #stages do stages[i] = {} end
+    if cut <= #stages then def.activeLayers = math.min(tonumber(def.activeLayers) or (cut - 1), cut - 1) end
+    for _, st in ipairs(stages) do
+        if type(st) == "table" then
+            st.instanceDiffuse = nil
+            for k, v in pairs(st) do
+                if type(k) == "string" and type(v) == "string" and k:find("Map$") and v ~= "" then
+                    if v:sub(1, 2) == "./" then
+                        st[k] = dir .. v:sub(3)
+                    elseif not v:find("/") then
+                        st[k] = dir .. v
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function vanName(name)
+    local def, e = vanDef(name)
+    if not def then return nil end
+    if scenetree.findObject(e.mat) and not needsCopy(def) then return e.mat end
+    return vanPrefix .. e.mat
+end
+
+local function useVan(name)
+    local def, e = vanDef(name)
+    if not def then return nil end
+    local out = vanName(name)
+    if out == e.mat then return "@" .. out end
+    local d        = deepcopy(def)
+    d.persistentId = nil
+    plain(d, e.src:match("^(.*/)"))
+    return store({{name = out, def = d}}) and ("@" .. out) or nil
+end
+
 local function ensure(text, missing)
+    local swap = {}
     for name in tostring(text or ""):gmatch("@([%w_]+)") do
-        if not scenetree.findObject(name) then
+        if swap[name] == nil and not scenetree.findObject(name) then
             local ok = nil
             if isTex(name) then
                 ok = useTex(name)
-            elseif name:sub(1, #matPrefix) == matPrefix and name:sub(-4) == "_bat" then
+            elseif name:startswith(vanPrefix) then
+                ok = useVan(name:sub(#vanPrefix + 1))
+            elseif name:startswith(matPrefix) and name:sub(-4) == "_bat" then
                 ok = use(name:sub(#matPrefix + 1))
+            elseif vanilla().byMat[name] then
+                ok = useVan(name)
             end
             if not ok and missing then missing[name] = true end
+            swap[name] = ok and ok:sub(2) or name
         end
     end
-    return text
+    if not next(swap) then return text end
+    return (text:gsub("@([%w_]+)", function(n) return "@" .. (swap[n] or n) end))
 end
 
 local function labelOf(name)
-    local base = name:sub(1, #matPrefix) == matPrefix and name:sub(#matPrefix + 1) or name
+    local base = (name:startswith(vanPrefix) and name:sub(#vanPrefix + 1)) or (name:startswith(matPrefix) and name:sub(#matPrefix + 1)) or name
     return (base:gsub("^m_", ""):gsub("_bat$", ""):gsub("_", " "))
 end
 
@@ -691,7 +861,7 @@ end
 
 local function freeName(levelPath)
     local n = 1
-    while scenetree.findObject(objPrefix .. n) or C.fileExists(levelPath .. mr.daeDir .. objPrefix .. n .. ".dae") do
+    while scenetree.findObject(objPrefix .. n) or FS:fileExists(levelPath .. mr.daeDir .. objPrefix .. n .. ".dae") do
         n = n + 1
     end
     return objPrefix .. n
@@ -716,9 +886,7 @@ local function bake()
                 minY, maxY = math.min(minY, v.y), math.max(maxY, v.y)
             end
         end
-        local names = {}
-        for n in pairs(used) do names[#names + 1] = n end
-        table.sort(names)
+        local names = tableKeysSorted(used)
         repair()
         install(names)
         local entries = {{road = {name = "walls"}, meshes = walls, keepNormals = true}}
@@ -750,7 +918,8 @@ local function counts()
 end
 
 local function reset()
-    defs, fixedAt, texs, texAll, scan = nil, nil, nil, nil, nil
+    defs, fixedAt, texs, texAll, atlasAll, scan = nil, nil, nil, nil, nil, nil
+    van, vanSrc                                 = nil, {}
     Texture.reset()
     Modules.reset()
 end
@@ -769,6 +938,8 @@ M.labelOf       = labelOf
 M.copyName      = copyName
 M.texturesFor   = texturesFor
 M.allTextures   = allTextures
+M.atlasTextures = atlasTextures
+M.framesFor     = framesFor
 M.scanStep      = scanStep
 M.scanning      = scanning
 M.unstore       = unstore
@@ -776,5 +947,9 @@ M.useTex        = useTex
 M.isTex         = isTex
 M.ensure        = ensure
 M.repair        = repair
+M.vanilla       = vanilla
+M.vanName       = vanName
+M.useVan        = useVan
+M.vanPrefix     = vanPrefix
 
 return M

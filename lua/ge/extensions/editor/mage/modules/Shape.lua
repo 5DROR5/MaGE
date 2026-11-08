@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - walls from ready shapes
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -66,7 +66,7 @@ local function corners(o, turn)
         for _, q in ipairs({{a, -b}, {a, b}, {-a, b}, {-a, -b}}) do out[#out + 1] = rotate(q[1], q[2], turn) end
         return out
     end
-    local n   = math.floor(o.sides + 0.5)
+    local n   = round(o.sides)
     local out = {}
     for k = 0, n - 1 do
         local a = turn + (k / n) * 2.0 * math.pi
@@ -96,10 +96,10 @@ local function walkSides(pts, frac)
     return sides
 end
 
-local function round(o, frac, turn)
+local function arc(o, frac, turn)
     local rx, ry = o.radius, o.radius
     if o.kind == "ellipse" then rx, ry = o.sizeX / 2.0, o.sizeY / 2.0 end
-    local seg = math.max(2, math.floor(circleSeg * frac + 0.5))
+    local seg = math.max(2, round(circleSeg * frac))
     local pts = {}
     for k = 0, seg do
         local a       = (k / seg) * frac * 2.0 * math.pi
@@ -112,7 +112,7 @@ end
 local function outline(o)
     local turn = math.rad(o.turn)
     local frac = math.max(limits.arc[1], math.min(limits.arc[2], o.arc)) / 360.0
-    if o.kind == "circle" or o.kind == "ellipse" then return round(o, frac, turn) end
+    if o.kind == "circle" or o.kind == "ellipse" then return arc(o, frac, turn) end
     return walkSides(corners(o, turn), frac)
 end
 

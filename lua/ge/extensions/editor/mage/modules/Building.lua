@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - buildings made of stacked MeshRoads
--- Version: 1.0.2
+-- Version: 1.0.3
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -12,6 +12,7 @@ local S       = require("editor/mage/config/Settings")
 local BA      = require("editor/mage/modules/BuildingArchitect")
 local C       = require("editor/mage/core/Common")
 local Texture = require("editor/mage/core/Texture")
+local Store   = require("editor/mage/modules/Store")
 
 -- =============================================================================
 -- CONSTANTS
@@ -50,7 +51,7 @@ local defaults = {
     depth     = 0.3,
     doorW     = 0.9,
     doorH     = 2.2,
-    doorSill  = 0.05,
+    doorSill  = 0.02,
     doorAt    = 0.5,
     push      = 0.25,
     least     = 0.5,
@@ -68,6 +69,7 @@ local defaults = {
 
 local fields   = {}
 local cache    = {at = -math.huge, gen = 0, list = {}, byId = {}, byKey = {}}
+local frozen   = false
 local memory   = {}
 local savedNow = nil
 local serial   = 0
@@ -186,11 +188,17 @@ local function dyn(obj, name)
 end
 
 local function write(id, name, value)
+    if Store.isGhost(id) then return Store.setDyn(id, name, value) end
     editor.setDynamicFieldValue(id, name, value, 0)
 end
 
+local function addNode(id, info)
+    if Store.isGhost(id) then return Store.find(id):insertNode(info.pos, info.width, info.depth, info.normal, info.index) end
+    return editor.addMeshNode(id, info)
+end
+
 local function dataOf(id)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     return obj and parse(dyn(obj, fields.building)) or nil
 end
 
@@ -199,7 +207,7 @@ end
 -- =============================================================================
 
 local function firstNode(id)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     if not obj or obj:getNodeCount() == 0 then return nil end
     return obj:getNodePosition(0)
 end
@@ -233,13 +241,18 @@ end
 
 local function index(force)
     local now = os.clock()
-    if not force and now - cache.at < refresh then return cache end
+    if not force and (frozen or now - cache.at < refresh) then return cache end
     local found = {}
     for _, nm in ipairs(scenetree.findClassObjects(meshClass) or {}) do
         local obj = scenetree.findObject(nm)
         local str = obj and dyn(obj, fields.building)
         local b   = parse(str)
         if b then found[#found + 1] = {id = obj:getID(), data = b, str = str} end
+    end
+    for _, id in ipairs(Store.list()) do
+        local str = dyn(Store.find(id), fields.building)
+        local b   = parse(str)
+        if b then found[#found + 1] = {id = id, data = b, str = str} end
     end
     decoded.kept, decoded.seen = decoded.seen, {}
     table.sort(found, function(a, b) return a.id < b.id end)
@@ -454,8 +467,8 @@ local function follow(obj, lower, snap)
         local count = obj:getNodeCount()
         while count < #L do
             local src = L[count + 1]
-            editor.addMeshNode(obj:getID(), {pos = src.pos, width = src.width, depth = obj:getNodeDepth(count - 1),
-                                             normal = src.normal, index = appendAt})
+            addNode(obj:getID(), {pos = src.pos, width = src.width, depth = obj:getNodeDepth(count - 1),
+                                  normal = src.normal, index = appendAt})
             count = count + 1
         end
         while count > #L do
@@ -519,10 +532,10 @@ local function sync(only, depth)
     table.sort(order, function(a, b) return a.lv < b.lv end)
     for _, o in ipairs(order) do
         local e   = o.e
-        local obj = scenetree.findObjectById(e.id)
+        local obj = Store.find(e.id)
         if obj and obj:getNodeCount() >= 2 then
             local low  = (not o.loop) and below(e, idx) or nil
-            local lobj = low and scenetree.findObjectById(low.id)
+            local lobj = low and Store.find(low.id)
             if lobj then
                 follow(obj, lobj, e.data.snap)
                 memory[e.id] = nil
@@ -535,7 +548,7 @@ local function sync(only, depth)
         local h = o.data.host and idx.byKey[o.data.host]
         if h and root(o, idx) == o and root(h, idx) ~= o and (not roots or roots[root(h, idx)]) and not (roots and roots[o]) then
             for _, m in ipairs(docked(o.id) or {}) do
-                local obj = scenetree.findObjectById(m.id)
+                local obj = Store.find(m.id)
                 for i, nd in ipairs(m.new) do
                     if differs(nd.pos, m.old[i].pos) then editor.setNodePosition(obj, i - 1, nd.pos) end
                 end
@@ -557,14 +570,26 @@ end
 local function spawn(d)
     if d.id then SimObject.setForcedId(d.id) end
     d.id      = editor.createMesh(meshClass, d.nodes, {})
-    local obj = scenetree.findObjectById(d.id)
+    local obj = Store.find(d.id)
     for _, key in ipairs(S.meshRoad.materialKeys) do obj:setField(key, 0, marker) end
     for name, value in pairs(d.dyn) do write(d.id, name, value) end
     if not batching then index(true) end
 end
 
+local function remove(id)
+    if Store.isGhost(id) then return Store.take(id) end
+    if scenetree.findObjectById(id) then editor.deleteMesh(id) end
+end
+
+local dropGhosts
+
+local function deleteUndo(id)
+    if Store.isGhost(id) then return dropGhosts({id}) end
+    C.deleteWithUndo(id)
+end
+
 local function unspawn(d)
-    editor.deleteMesh(d.id)
+    remove(d.id)
     index(true)
 end
 
@@ -585,7 +610,7 @@ local function create(at, opt)
     opt              = opt or {}
     local len, wid   = opt.length or d.length, opt.width or d.width
     local h          = opt.floor or d.floor
-    local n          = math.max(1, math.floor((opt.floors or 1) + 0.5))
+    local n          = math.max(1, round(opt.floors or 1))
     local base, up   = opt.base or C.groundBelow(at), vec3(0, 0, 1)
     local yaw        = opt.yaw or 0.0
     local hx, hy     = math.cos(yaw) * len / 2.0, math.sin(yaw) * len / 2.0
@@ -612,9 +637,10 @@ end
 -- =============================================================================
 
 local function readSaved()
-    local d = C.readJson(savedFile)
-    if type(d) ~= "table" then d = {} end
+    local d = C.readJson(savedFile) or {}
     if type(d.items) ~= "table" then d.items = {} end
+    if type(d.gen) ~= "table" then d.gen = {} end
+    if type(d.opts) ~= "table" then d.opts = {} end
     if d.default and not d.items[d.default] then d.default = nil end
     return d
 end
@@ -629,7 +655,12 @@ local function editSaved(fn)
     local d = readSaved()
     fn(d)
     if d.default and not d.items[d.default] then d.default = nil end
-    if not C.writeJson(savedFile, d) then return false end
+    local gen, opts = d.gen, d.opts
+    d.gen           = next(gen) and gen or nil
+    d.opts          = next(opts) and opts or nil
+    local ok        = C.writeJson(savedFile, d)
+    d.gen, d.opts   = gen, opts
+    if not ok then return false end
     savedNow = {d = d, at = os.clock()}
     return true
 end
@@ -637,7 +668,7 @@ end
 local function capture(id)
     local list, lo, cx, cy, n = {}, math.huge, 0.0, 0.0, 0
     for _, fid in ipairs(group(id)) do
-        local obj = scenetree.findObjectById(fid)
+        local obj = Store.find(fid)
         if obj then
             local p = {nodes = nodesOf(obj), dyn = {}, dims = {}}
             for axis, name in pairs(fields) do
@@ -723,9 +754,7 @@ local function instantiate(t, at, opt)
         end
         list[#list + 1] = d
     end
-    local lost = {}
-    for name in pairs(missing) do lost[#lost + 1] = name end
-    table.sort(lost)
+    local lost = tableKeysSorted(missing)
     return list, lost
 end
 
@@ -757,16 +786,14 @@ local function placeBatch(list)
 end
 
 local function unspawnAll(list)
-    for i = #list, 1, -1 do
-        if scenetree.findObjectById(list[i].id) then editor.deleteMesh(list[i].id) end
-    end
+    for i = #list, 1, -1 do remove(list[i].id) end
     index(true)
 end
 
 local function spawnAll(list)
     local missing = {}
     for _, d in ipairs(list) do
-        if not (d.id and scenetree.findObjectById(d.id)) then missing[#missing + 1] = d end
+        if not (d.id and Store.find(d.id)) then missing[#missing + 1] = d end
     end
     placeBatch(missing)
     index(true)
@@ -776,6 +803,96 @@ local function commitBatch(list)
     index(true)
     if #list == 0 then return end
     editor.history:commitAction("MageGenerate", {list = list}, function(data) unspawnAll(data.list) end, function(data) spawnAll(data.list) end, true)
+end
+
+local function flat(d)
+    local out = {}
+    for _, n in ipairs(d.nodes) do out[#out + 1] = {n.pos.x, n.pos.y, n.pos.z, n.width, n.depth, n.normal.x, n.normal.y, n.normal.z} end
+    return out
+end
+
+local function placeGhosts(list)
+    for _, d in ipairs(list) do d.id = Store.put(flat(d), d.dyn) end
+end
+
+local function commitGhosts(list)
+    index(true)
+    if #list == 0 then return end
+    editor.history:commitAction("MageGenerate", {list = list}, function(data)
+        for _, d in ipairs(data.list) do
+            local id  = Store.resolve(d.id)
+            local obj = not Store.isGhost(id) and scenetree.findObjectById(id)
+            if obj then
+                d.u = Store.capture(obj)
+                editor.deleteMesh(id)
+            else
+                d.u = Store.take(id) or d.u
+            end
+        end
+        index(true)
+    end, function(data)
+        for _, d in ipairs(data.list) do
+            Store.alias(d.id, nil)
+            if d.u then Store.restore(d.id, d.u) end
+        end
+        index(true)
+    end, true)
+end
+
+function dropGhosts(ids)
+    local list = {}
+    for _, id in ipairs(ids) do
+        if Store.isGhost(id) then list[#list + 1] = {id = id, u = Store.take(id)} end
+    end
+    if #list == 0 then return 0 end
+    index(true)
+    editor.history:commitAction("MageRemoveBuilding", {list = list}, function(data)
+        for _, e in ipairs(data.list) do Store.restore(e.id, e.u) end
+        index(true)
+    end, function(data)
+        for _, e in ipairs(data.list) do Store.take(e.id) end
+        index(true)
+    end, true)
+    return #list
+end
+
+local function pack(ids)
+    local n = 0
+    for _, id in ipairs(ids) do
+        local obj = not Store.isGhost(id) and scenetree.findObjectById(id)
+        if obj and obj:getClassName() == meshClass and dataOf(id) then
+            local u = Store.capture(obj)
+            editor.deleteMesh(id)
+            Store.put(u.nodes, u.dyn, u.pid, id)
+            n = n + 1
+        end
+    end
+    if n > 0 then index(true) end
+    return n
+end
+
+local function unpack(ids)
+    local out, made = {}, {}
+    for _, id in ipairs(ids) do
+        if Store.isGhost(id) then
+            local u = Store.take(id)
+            local d = {nodes = {}, dyn = u.dyn, id = (id > 0) and id or nil, was = id}
+            for _, n in ipairs(u.nodes) do
+                d.nodes[#d.nodes + 1] = {pos = vec3(n[1], n[2], n[3]), width = n[4], depth = n[5], normal = vec3(n[6], n[7], n[8])}
+            end
+            made[#made + 1] = d
+        else
+            out[#out + 1] = id
+        end
+    end
+    if #made == 0 then return out end
+    placeBatch(made)
+    for _, d in ipairs(made) do
+        out[#out + 1] = d.id
+        if d.was ~= d.id then Store.alias(d.was, d.id) end
+    end
+    index(true)
+    return out
 end
 
 -- =============================================================================
@@ -804,7 +921,7 @@ local function twinOf(id)
     local c, s     = math.cos(-f.r), math.sin(-f.r)
     local out, vec = {}, {}
     for _, fid in ipairs(ids) do
-        local obj = scenetree.findObjectById(fid)
+        local obj = Store.find(fid)
         local d   = idx.byId[fid].data
         if not obj then return nil end
         local snap = {}
@@ -829,19 +946,19 @@ end
 
 local function rawNodes(id)
     local out = {}
-    for _, n in ipairs(nodesOf(scenetree.findObjectById(id))) do
+    for _, n in ipairs(nodesOf(Store.find(id))) do
         out[#out + 1] = {n.pos.x, n.pos.y, n.pos.z, n.width, n.depth, n.normal.x, n.normal.y, n.normal.z}
     end
     return out
 end
 
 local function applyNodes(id, list)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     if not obj then return end
     local count = obj:getNodeCount()
     while count < #list do
         local n = list[count + 1]
-        editor.addMeshNode(id, {pos = vec3(n[1], n[2], n[3]), width = n[4], depth = n[5], normal = vec3(n[6], n[7], n[8]), index = appendAt})
+        addNode(id, {pos = vec3(n[1], n[2], n[3]), width = n[4], depth = n[5], normal = vec3(n[6], n[7], n[8]), index = appendAt})
         count = count + 1
     end
     while count > #list do
@@ -865,23 +982,57 @@ local function applyShapes(list, key)
     index(true)
 end
 
+local function carry(ids, was, now)
+    local c, sn = math.cos(now.a - was.a), math.sin(now.a - was.a)
+    local function pos(x, y, z)
+        local rx, ry = turned(x - was.x, y - was.y, c, sn)
+        return rx + now.x, ry + now.y, z - was.z + now.z
+    end
+    local function node(n)
+        local x, y, z = pos(n[1], n[2], n[3])
+        local nx, ny  = turned(n[6], n[7], c, sn)
+        return {x, y, z, n[4], n[5], nx, ny, n[8]}
+    end
+    local list = {}
+    for _, id in ipairs(ids) do
+        local obj  = Store.find(id)
+        local str  = obj and dyn(obj, fields.building)
+        local data = parse(str)
+        if data then
+            local old, new = rawNodes(id), {}
+            for i, n in ipairs(old) do new[i] = node(n) end
+            if data.tpl then
+                local x, y, z = pos(data.tpl.x, data.tpl.y, data.tpl.z)
+                data.tpl      = {x = x, y = y, z = z, r = data.tpl.r + now.a - was.a}
+            end
+            if data.straight then
+                local st = {}
+                for i, n in ipairs(data.straight) do st[i] = node(n) end
+                data.straight = st
+            end
+            list[#list + 1] = {id = id, old = old, new = new, oldData = str, newData = encode(data)}
+        end
+    end
+    return list
+end
+
 local function reshape(list, name)
     if #list == 0 then return end
     editor.history:commitAction(name, {list = list}, function(data) applyShapes(data.list, "old") end, function(data) applyShapes(data.list, "new") end)
 end
 
 local function bottomOf(id)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     return obj:getNodePosition(0).z - obj:getNodeDepth(0)
 end
 
 local function placeNodes(data, key)
-    local obj = scenetree.findObjectById(data.id)
+    local obj = Store.find(data.id)
     for i, p in ipairs(data[key]) do editor.setNodePosition(obj, i - 1, p) end
 end
 
 local function settle(id, bottom)
-    local obj      = scenetree.findObjectById(id)
+    local obj      = Store.find(id)
     local d        = bottom - bottomOf(id)
     local old, new = {}, {}
     if math.abs(d) < tol then return obj:getNodePosition(0).z end
@@ -914,7 +1065,7 @@ end
 
 local function addFloor(id)
     local ids = chain(id)
-    local top = scenetree.findObjectById(ids[#ids] or id)
+    local top = Store.find(ids[#ids] or id)
     if not top then return nil end
     local ns    = nodesOf(top)
     local nodes = {}
@@ -956,7 +1107,7 @@ local function sideOf(ns, i)
 end
 
 local function footprint(id)
-    local ns          = nodesOf(scenetree.findObjectById(id))
+    local ns          = nodesOf(Store.find(id))
     local right, left = {}, {}
     local top, base   = 0.0, math.huge
     for i, n in ipairs(ns) do
@@ -984,8 +1135,7 @@ local function baseOf(id)
         lx, ly = math.min(lx, p.x), math.min(ly, p.y)
         hx, hy = math.max(hx, p.x), math.max(hy, p.y)
     end
-    local function round(v) return math.floor(v * 100.0 + 0.5) / 100.0 end
-    return {x = round((lx + hx) / 2.0), y = round((ly + hy) / 2.0), z = round(f.base)}
+    return {x = C.roundTo((lx + hx) / 2.0, 100), y = C.roundTo((ly + hy) / 2.0, 100), z = C.roundTo(f.base, 100)}
 end
 
 local function edgeAt(ns, s)
@@ -1012,7 +1162,7 @@ local function touching(id)
         end
     end
     if #others == 0 then return nil end
-    local obj  = scenetree.findObjectById(id)
+    local obj  = Store.find(id)
     local ns   = nodesOf(obj)
     local f    = footprint(id)
     local mid  = (f.base + f.top) / 2.0
@@ -1025,7 +1175,7 @@ local function touching(id)
     end
     local len = 0.0
     for i = 2, #ns do len = len + vec3(ns[i].pos.x - ns[i - 1].pos.x, ns[i].pos.y - ns[i - 1].pos.y, 0):length() end
-    local n                 = math.max(2, math.ceil(len / defaults.touchStep))
+    local n                   = math.max(2, math.ceil(len / defaults.touchStep))
     local covered, cut, walls = {}, {right = {}, left = {}}, {right = {}, left = {}}
     local function runs(list, open, on, s)
         if on and not open then return s end
@@ -1033,7 +1183,7 @@ local function touching(id)
         return on and open or nil
     end
     for _, face in ipairs({"right", "left"}) do
-        local sign, cnt   = (face == "right") and 1.0 or -1.0, 0
+        local sign, cnt    = (face == "right") and 1.0 or -1.0, 0
         local atMid, atTop = nil, nil
         for k = 0, n do
             local s          = len * k / n
@@ -1094,7 +1244,11 @@ local function stack(id)
     local out   = #under > 0 and sticksOut(footprint(e.id), under[1])
     local h     = home(e, idx)
     local touch = touching(id)
-    return {base = low ~= nil and held(e), cover = cover, ground = low == nil, top = top, under = under, overhang = out,
+    local level = 0
+    for k, fid in ipairs(chain(id)) do
+        if fid == id then level = k - 1 end
+    end
+    return {base = low ~= nil and held(e), cover = cover, ground = low == nil, top = top, under = under, overhang = out, level = level,
             root = h.data.key, home = baseOf(h.id), floors = #group(h.id), covered = touch and touch.covered, cut = touch and touch.cut,
             walls = touch and touch.walls}
 end
@@ -1109,6 +1263,11 @@ local function driver(id)
         e = b
     end
     return e and e.id or id
+end
+
+local function hold(on)
+    if on then index(true) end
+    frozen = on
 end
 
 local function ofKey(key)
@@ -1157,17 +1316,22 @@ local function removeFloor(id)
     end
     if #ids > 0 then restack(rest, bottomOf(ids[1])) end
     relink(rest)
-    C.deleteWithUndo(id)
+    deleteUndo(id)
     return rest
 end
 
 local function setHeight(id, h)
-    local obj = scenetree.findObjectById(id)
-    for i = 0, obj:getNodeCount() - 1 do editor.setNodeDepth(obj, i, h) end
+    local obj = Store.find(id)
+    for i = 0, obj:getNodeCount() - 1 do
+        local p = obj:getNodePosition(i)
+        editor.setNodePosition(obj, i, vec3(p.x, p.y, p.z - obj:getNodeDepth(i) + h))
+        editor.setNodeDepth(obj, i, h)
+    end
+    sync(id)
 end
 
 local function height(id)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     if not obj or obj:getNodeCount() == 0 then return defaults.floor end
     local h = 0.0
     for i = 0, obj:getNodeCount() - 1 do h = h + obj:getNodeDepth(i) end
@@ -1189,20 +1353,16 @@ local function along(ns, i, j)
     return t / l, l
 end
 
-local function isEnd(face)
-    return face == "start" or face == "end"
-end
-
 local function wallOf(id)
     local d   = driver(id)
-    local obj = scenetree.findObjectById(d)
+    local obj = Store.find(d)
     if not obj or obj:getNodeCount() < 2 then return nil end
     return {id = d, nodes = nodesOf(obj)}
 end
 
 local function span(snap, face)
     local ns, s = snap.nodes, 0.0
-    if isEnd(face) then
+    if Window.isEnd(face) then
         for i = 2, #ns do
             local _, l = along(ns, i - 1, i)
             s          = s + l
@@ -1216,7 +1376,7 @@ end
 local function pushed(snap, face, d)
     local ns, out = snap.nodes, {}
     for i, n in ipairs(ns) do out[i] = {pos = vec3(n.pos.x, n.pos.y, n.pos.z), width = n.width} end
-    if isEnd(face) then
+    if Window.isEnd(face) then
         local i, j = 1, 2
         if face == "end" then i, j = #ns, #ns - 1 end
         local t, l = along(ns, j, i)
@@ -1236,7 +1396,7 @@ local function pushed(snap, face, d)
 end
 
 local function placeWall(id, nodes)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     if not obj then return end
     for i, n in ipairs(nodes) do
         editor.setNodePosition(obj, i - 1, vec3(n.pos.x, n.pos.y, n.pos.z))
@@ -1251,7 +1411,7 @@ local function commitWall(id, old, new)
 end
 
 local function detachData(id)
-    local old    = dyn(scenetree.findObjectById(id), fields.building) or ""
+    local old    = dyn(Store.find(id), fields.building) or ""
     local b      = parse(old) or newData(nil)
     b.snap.path  = false
     b.snap.width = false
@@ -1269,7 +1429,7 @@ local function commitDetach(id, old, new)
 end
 
 local function ownNodes(id)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     if not obj or obj:getNodeCount() < 2 then return nil end
     return {id = id, nodes = nodesOf(obj)}
 end
@@ -1293,7 +1453,7 @@ local function anchor(snap, face, fid)
     local f    = footprint(fid)
     local z    = f.top - height(fid) / 2.0
     local p, n
-    if isEnd(face) then
+    if Window.isEnd(face) then
         local i, j = 1, 2
         if face == "end" then i, j = #ns, #ns - 1 end
         n = along(ns, j, i)
@@ -1327,7 +1487,7 @@ local function view(list)
         end
         lo.z, hi.z = math.min(lo.z, f.base), math.max(hi.z, f.top)
     end
-    local ns = nodesOf(scenetree.findObjectById(ids[1]))
+    local ns = nodesOf(Store.find(ids[1]))
     local t  = along(ns, 1, #ns)
     if t:length() < 1e-9 then t = vec3(1, 0, 0) end
     return {center = (lo + hi) / 2.0, right = vec3(t.y, -t.x, 0), size = (hi - lo):length()}
@@ -1338,7 +1498,7 @@ end
 -- =============================================================================
 
 local function addUnit(id)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     local e   = index().byId[id]
     if not (obj and e and obj:getNodeCount() >= 2) then return nil end
     local d             = defaults
@@ -1380,7 +1540,7 @@ docked = function(id, want, step)
     local e   = idx.byId[id]
     local h   = e and e.data.host and idx.byKey[e.data.host]
     if not h or root(e, idx) ~= e then return nil end
-    local ns              = nodesOf(scenetree.findObjectById(id))
+    local ns              = nodesOf(Store.find(id))
     local len             = span({nodes = ns}, "start")
     local c0, _, w, t0    = edgeAt(ns, len / 2.0)
     local poly, area      = footprint(h.id).poly, 0.0
@@ -1405,7 +1565,7 @@ docked = function(id, want, step)
     if not best then return nil end
     local half = math.min(len / 2.0, best.el / 2.0)
     local u    = best.u
-    if step then u = math.floor(u / step + 0.5) * step end
+    if step then u = roundNear(u, step) end
     u                = math.max(half, math.min(best.el - half, u))
     local n          = vec3(best.d.y, -best.d.x, 0) * ((area >= 0) and 1.0 or -1.0)
     local c1         = vec3(best.a.x + best.d.x * u, best.a.y + best.d.y * u, 0) + n * (w / 2.0)
@@ -1415,7 +1575,7 @@ docked = function(id, want, step)
     for k, fid in ipairs(chain(id)) do
         local f = idx.byId[fid]
         if k == 1 or not f.data.snap.path then
-            local old, new = nodesOf(scenetree.findObjectById(fid)), {}
+            local old, new = nodesOf(Store.find(fid)), {}
             for i, nd in ipairs(old) do
                 local dx, dy = nd.pos.x - c0.x, nd.pos.y - c0.y
                 new[i]       = {pos = vec3(c1.x + dx * cs - dy * sn, c1.y + dx * sn + dy * cs, nd.pos.z), width = nd.width}
@@ -1427,7 +1587,7 @@ docked = function(id, want, step)
 end
 
 local function faceDir(id, face)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     if not obj or obj:getNodeCount() < 2 then return nil end
     local ns = nodesOf(obj)
     if face == "start" then return (along(ns, 2, 1)) end
@@ -1447,7 +1607,7 @@ local function faceToward(id, dir)
 end
 
 local function faceLines(id)
-    local obj = scenetree.findObjectById(id)
+    local obj = Store.find(id)
     if not obj or obj:getNodeCount() < 2 then return nil end
     local f, n  = footprint(id), obj:getNodeCount()
     local poly  = f.poly
@@ -1482,7 +1642,7 @@ local function removePart(ids)
             restack(rest, bottomOf(all[1]))
             relink(rest)
         end
-        for _, fid in ipairs(ids) do C.deleteWithUndo(fid) end
+        for _, fid in ipairs(ids) do deleteUndo(fid) end
     end)
     index(true)
     return rest
@@ -1525,6 +1685,7 @@ M.defaultWindows  = defaultWindows
 M.configure       = configure
 M.dataOf          = dataOf
 M.index           = index
+M.hold            = hold
 M.chain           = chain
 M.stack           = stack
 M.touching        = touching
@@ -1540,9 +1701,16 @@ M.instantiate     = instantiate
 M.defaultTemplate = defaultTemplate
 M.placeBatch      = placeBatch
 M.commitBatch     = commitBatch
+M.placeGhosts     = placeGhosts
+M.commitGhosts    = commitGhosts
+M.dropGhosts      = dropGhosts
+M.pack            = pack
+M.unpack          = unpack
 M.twinOf          = twinOf
 M.rawNodes        = rawNodes
 M.reshape         = reshape
+M.carry           = carry
+M.applyShapes     = applyShapes
 M.footprint       = footprint
 M.addFloor        = addFloor
 M.setData         = setData
@@ -1574,9 +1742,8 @@ M.faceDir         = faceDir
 M.faceToward      = faceToward
 M.faceAt          = faceAt
 M.faceLines       = faceLines
-M.docked         = function(id, want, step) return docked(id, want, step) end
-M.moved      = moved
-M.placeAll   = placeAll
-M.commitMove = commitMove
+M.docked          = function(id, want, step) return docked(id, want, step) end
+M.moved           = moved
+M.commitMove      = commitMove
 
 return M
