@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - Building Architect modules
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -22,11 +22,11 @@ local defWin  = root .. "windows/R_HS_A_WN_01_120x130.dae"
 local defDoor = root .. "doors/R_HS_A_DR_01_100x210.dae"
 
 local kinds = {
-    windows    = "windows",
-    doors      = "doors",
-    balcony    = "balcony",
-    stairs     = "stairs",
-    pillar     = "pillar",
+    windows = "windows",
+    doors   = "doors",
+    balcony = "balcony",
+    stairs  = "stairs",
+    pillar  = "pillar",
 }
 
 local moved = {
@@ -36,20 +36,21 @@ local moved = {
 }
 
 local defaults = {
-    windows    = defWin,
-    doors      = defDoor,
-    balcony    = root .. "balcony/R_B_BA_01_200x110.dae",
-    stairs     = root .. "stairs/R_HS_A_ST_01_130X60.dae",
-    pillar     = root .. "pillar/C_HO_G_PL_01_100x400.dae",
-    ac         = own .. "ac_unit.dae",
-    dish       = own .. "sat_dish.dae",
-    awning     = own .. "awning.dae",
-    flowers    = own .. "flower_box.dae",
-    pots       = own .. "plant_pot.dae",
-    roofac     = own .. "roof_ac.dae",
-    roofdish   = own .. "roof_dish.dae",
-    corbel     = own .. "corbel.dae",
-    pipe       = own .. "pipe_part.dae",
+    windows   = defWin,
+    doors     = defDoor,
+    balcony   = root .. "balcony/R_B_BA_01_200x110.dae",
+    stairs    = root .. "stairs/R_HS_A_ST_01_130X60.dae",
+    pillar    = root .. "pillar/C_HO_G_PL_01_100x400.dae",
+    ac        = own .. "ac_unit.dae",
+    dish      = own .. "sat_dish.dae",
+    awning    = own .. "awning.dae",
+    flowers   = own .. "flower_box.dae",
+    pots      = own .. "plant_pot.dae",
+    roofac    = own .. "roof_ac.dae",
+    roofdish  = own .. "roof_dish.dae",
+    roofsolar = own .. "roof_solar.dae",
+    corbel    = own .. "corbel.dae",
+    pipe      = own .. "pipe_part.dae",
 }
 
 local extras = {
@@ -61,7 +62,7 @@ local extras = {
         own .. "mage_win_shut_small_69x125.dae",
         own .. "mage_win_shut_tall_119x220.dae",
     },
-    ac      = {own .. "ac_unit.dae", own .. "ac_box.dae"},
+    ac = {own .. "ac_unit.dae", own .. "ac_box.dae"},
 }
 
 local pipeParts = {base = own .. "pipe_base.dae", head = own .. "pipe_head.dae"}
@@ -93,6 +94,7 @@ local hallMin    = 1.2
 local hallGap    = 0.15
 local openShare  = 0.5
 local darkMat    = "mage_dark_entry"
+local glassTex   = "/assets/materials/tileable/glass/"
 local holePad    = 0.06
 local packRoot   = "/art/shapes/mage/packs/"
 local libFile    = "/settings/mage/objects.json"
@@ -112,8 +114,8 @@ local hands      = {left = true, right = true, both = true}
 local turns      = {[0] = true, [90] = true, [180] = true, [270] = true}
 local shapes     = {rect = true, round = true, pointed = true}
 local anchorsAt  = {windows = {over = true, under = true, beside = true}, doors = {over = true, beside = true, front = true}, wall = {on = true}, corner = {on = true}, top = {on = true}, edge = {on = true}}
-local packKinds  = {window = "windows", door = "doors", ac = "ac", dish = "dish", awning = "awning", flowers = "flowers", pots = "pots", roofac = "roofac", roofdish = "roofdish", corbel = "corbel",
-                    balcony = "balcony", stairs = "stairs", pillar = "pillar", custom = "custom"}
+local packKinds  = {window = "windows", door = "doors", ac = "ac", dish = "dish", awning = "awning", flowers = "flowers", pots = "pots", roofac = "roofac", roofdish = "roofdish", roofsolar = "roofsolar", corbel = "corbel",
+                    balcony = "balcony", stairs = "stairs", pillar = "pillar", pipe = "pipe", custom = "custom"}
 
 -- =============================================================================
 -- STATE
@@ -162,6 +164,11 @@ local function tagList(...)
     return out
 end
 
+local function customKey(label)
+    local k = "u_" .. tostring(label):lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
+    return (k ~= "u_") and k or nil
+end
+
 local function packItem(e, dir, tags)
     local kind = type(e) == "table" and packKinds[e.type]
     local name = nil
@@ -181,7 +188,7 @@ local function packItem(e, dir, tags)
     end
     local label = type(e.name) == "string" and e.name ~= "" and e.name or nil
     local it    = {kind = kind, shape = sh, rise = rise, hole = holeKinds[kind] and hole or nil, w = w, h = h, name = label, dy = num(e.dy), dx = num(e.dx), dz = num(e.dz),
-                   turn = turns[num(e.turn) or 0] and (num(e.turn) or 0) or 0, tags = tagList(tags, e.tags)}
+                   turn = turns[num(e.turn) or 0] and (num(e.turn) or 0) or 0, tags = tagList(tags, e.tags), noPool = e.pool == false or nil}
     if kind == "custom" then
         local at = type(e.anchor) == "string" and anchorsAt[e.anchor]
         if not (label and at and at[e.at]) then return nil end
@@ -189,8 +196,8 @@ local function packItem(e, dir, tags)
         it.hand          = hands[e.hand] and e.hand or "right"
         it.gap           = math.max(0.0, math.min(5.0, num(e.gap) or 0.1))
         it.icon          = type(e.icon) == "string" and e.icon:match("^[%w_%.]+$") and e.icon or nil
-        it.key           = "u_" .. label:lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
-        if it.key == "u_" then return nil end
+        it.key           = customKey(label)
+        if not it.key then return nil end
     end
     return (dir or "") .. name, it
 end
@@ -346,20 +353,41 @@ local function atlasPack(d, dir, mine)
     end
 end
 
+local function packWalls(d, dir, mine)
+    local function inPack(path)
+        if type(path) ~= "string" or path:find("..", 1, true) then return nil end
+        return (path:sub(1, 1) == "/") and path or (dir .. path)
+    end
+    for name, e in pairs(d and type(d.walls) == "table" and d.walls or {}) do
+        if type(name) == "string" and name:match("^[%w_]+$") and type(e) == "table" and not packed.walls[name] then
+            local mat = (e.mat == nil) and name or (type(e.mat) == "string" and e.mat:match("^[%w_%-%.]+$"))
+            local src = mat and ((e.src == nil) and mine.mats[mat] or mine.files[(inPack(e.src) or ""):lower()])
+            local img = type(e.img) == "string" and inPack(e.img)
+            if src and type(e.sizes) == "table" then
+                packed.walls[name] = {mat = mat, src = src, img = img and img:match("^/[%w_%-%./]+$") or nil, cell = e.cell, group = e.group, bays = e.bays, sizes = e.sizes, gable = e.gable, tags = tagList(e.tags), clean = e.clean}
+            end
+        end
+    end
+end
+
 local function packs()
     if packed then return packed end
     packed = {items = {}, byKind = {}, mats = {}, atlases = {}, customs = {}, customList = {}, atlasDefs = {}, frames = {}, frameList = {}, matSrc = {},
-              missed = {}, kits = {}}
+              missed = {}, kits = {}, walls = {}}
     for _, f in ipairs(FS:findFiles(packRoot, "pack.json", 1, true, false) or {}) do
         local file = Common.lead(f)
         local dir  = file:match("^(.*/)")
         local d    = Common.readJson(file)
+        local mine = {files = {}, mats = {}}
         for _, m in ipairs(FS:findFiles(dir, "*.materials.json", -1, true, false) or {}) do
-            local mf = Common.lead(m)
+            local mf               = Common.lead(m)
+            mine.files[mf:lower()] = mf
             for name, def in pairs(Common.readJson(mf) or {}) do
                 if type(def) == "table" and not packed.mats[name] then packed.mats[name] = mf end
+                if type(def) == "table" and not mine.mats[name] then mine.mats[name] = mf end
             end
         end
+        packWalls(d, dir, mine)
         for _, e in ipairs(d and type(d.items) == "table" and d.items or {}) do
             local path, it = packItem(e, dir, d.tags)
             if path then addPacked(path, it) end
@@ -408,8 +436,12 @@ local function packKits()
     return packs().kits
 end
 
+local function packWallList()
+    return packs().walls
+end
+
 local function packOf(path)
-    if type(path) ~= "string" then return nil end
+    if not path then return nil end
     local p   = packs()
     local low = path:lower()
     local hit = p.items[low]
@@ -417,7 +449,7 @@ local function packOf(path)
     local dir, id, mid, w, h = low:match("^(.*/)([%w_%-]+)%.([%w%.%-]+)_(%d+)x(%d+)%.dae$")
     local seg                = {}
     for x in (mid or ""):gmatch("[^%.]+") do seg[#seg + 1] = x end
-    local up   = seg[#seg] and tonumber(seg[#seg]:match("^u(%d+)$"))
+    local up = seg[#seg] and tonumber(seg[#seg]:match("^u(%d+)$"))
     if up then table.remove(seg) end
     local def  = dir and p.atlasDefs[dir .. id]
     local f, s = seg[1], seg[2]
@@ -437,7 +469,7 @@ local function packOf(path)
 end
 
 local function resolve(path)
-    if type(path) ~= "string" then return path end
+    if not path then return path end
     local hit = resolved[path]
     if hit then return hit end
     local low   = path:lower()
@@ -470,13 +502,14 @@ local function built(path, it)
 end
 
 local function model(path)
+    if not path or path == "" then return nil end
     local hit = models[path]
     if hit ~= nil then return hit or nil end
     local pk = packOf(path)
     if pk and pk.atlas then return built(path, pk) end
     local file   = resolve(path)
     local text   = readFile(file)
-    local meshes = type(text) == "string" and Collada.read(text) or nil
+    local meshes = text and Collada.read(text) or nil
     if not meshes or #meshes == 0 then
         models[path] = false
         log('E', logTag, "cannot read module " .. tostring(path))
@@ -491,7 +524,7 @@ local function model(path)
     local function spin(v)
         if turn == 90 then v.x, v.y = -v.y, v.x elseif turn == 180 then v.x, v.y = -v.x, -v.y elseif turn == 270 then v.x, v.y = v.y, -v.x end
     end
-    local done       = {}
+    local done = {}
     for _, sm in ipairs(meshes) do
         if ours then sm.tint = nil end
         if turn ~= 0 then
@@ -544,6 +577,19 @@ local function sill(path)
     local p = tostring(path)
     if not size(path) or p:find("/doors/", 1, true) or p:find("_DR_", 1, true) or resolve(path):startswith(own) then return 0.0 end
     return holePad
+end
+
+local passDoors = {"R_HS_A_DR_01_210x205", "R_HS_B_DR_03_210x210", "R_HS_A_DR_02_210x220", "R_HS_A_DR_01_210x235", "R_HS_A_DR_02_210x250", "R_HS_B_DR_03_210x250"}
+
+local function passDoor(room)
+    for _, n in ipairs(passDoors) do
+        local path = resolve(root .. "doors/" .. n .. ".dae")
+        if FS:fileExists(path) then
+            local w, h = hole(path)
+            if w and h <= room then return path, w, h end
+        end
+    end
+    return nil
 end
 
 local function outline(pts)
@@ -611,6 +657,29 @@ local function list(kind)
     for _, p in ipairs(found(kind)) do out[#out + 1] = p end
     lists[kind] = out
     return out
+end
+
+local function pool(kind)
+    local key = "pool:" .. kind
+    if lists[key] then return lists[key] end
+    local out = {}
+    for _, p in ipairs(list(kind)) do
+        local it = packs().items[p:lower()]
+        if not (it and it.noPool) then out[#out + 1] = p end
+    end
+    lists[key] = out
+    return out
+end
+
+local function kindHas(kind, path)
+    if not path then return false end
+    local it = packs().items[path:lower()]
+    if it then return it.kind == kind end
+    if path == defaults[kind] then return true end
+    for _, p in ipairs(list(kind)) do
+        if p:lower() == path:lower() then return true end
+    end
+    return false
 end
 
 local function tagsOf(path)
@@ -709,7 +778,7 @@ local function cutMeshes(m, a, cutsOf)
     for _, sm in ipairs(m.meshes) do
         local r = {verts = {}, normals = {}, uvs = {}, uvs2 = sm.uvs2 and {}, faces = {}, material = sm.material, tint = sm.tint}
         local function push(c)
-            local i       = #r.verts
+            local i = #r.verts
             r.verts[i + 1], r.normals[i + 1], r.uvs[i + 1] = c.p, c.n, c.uv
             if r.uvs2 then r.uvs2[i + 1] = c.uv2 end
             r.faces[#r.faces + 1] = {v = i, n = i, u = i}
@@ -742,6 +811,34 @@ end
 local function cutAt(m, a, list)
     table.sort(list)
     return cutMeshes(m, a, function() return list end)
+end
+
+local function keep(m, a, lo, hi)
+    local key = a .. lo .. ":" .. hi
+    m.kept    = m.kept or {}
+    if m.kept[key] then return m.kept[key] end
+    local cut = cutMeshes(m, a, function() return {lo, hi} end)
+    local out = {meshes = {}, lo = vec3(m.lo), hi = vec3(m.hi), path = m.path, cx = m.cx, pz = m.pz or m.lo.z}
+    out.lo[a], out.hi[a] = math.max(m.lo[a], lo), math.min(m.hi[a], hi)
+    for _, sm in ipairs(cut.meshes) do
+        local r = {verts = {}, normals = {}, uvs = {}, uvs2 = sm.uvs2 and {}, faces = {}, material = sm.material, tint = sm.tint}
+        for k = 1, #sm.faces, 3 do
+            local i   = sm.faces[k].v + 1
+            local mid = (sm.verts[i][a] + sm.verts[i + 1][a] + sm.verts[i + 2][a]) / 3.0
+            if mid >= lo - 1e-6 and mid <= hi + 1e-6 then
+                for j = i, i + 2 do
+                    local n                          = #r.verts
+                    r.verts[n + 1], r.normals[n + 1] = sm.verts[j], sm.normals[j]
+                    r.uvs[n + 1]                     = sm.uvs[j] or {u = 0.0, v = 0.0}
+                    if r.uvs2 then r.uvs2[n + 1] = sm.uvs2[j] or {u = 0.0, v = 0.0} end
+                    r.faces[#r.faces + 1] = {v = n, n = n, u = n}
+                end
+            end
+        end
+        if #r.faces > 0 then out.meshes[#out.meshes + 1] = r end
+    end
+    m.kept[key] = out
+    return out
 end
 
 local function place(m, origin, inward)
@@ -782,8 +879,8 @@ local function cells(m, a, ca, d, cd)
             local cell = grid[i][j]
             local r    = cell.byMat[sm.material]
             if not r then
-                r                          = {verts = {}, normals = {}, uvs = {}, uvs2 = sm.uvs2 and {}, faces = {}, material = sm.material, tint = sm.tint}
-                cell.byMat[sm.material]    = r
+                r = {verts = {}, normals = {}, uvs = {}, uvs2 = sm.uvs2 and {}, faces = {}, material = sm.material, tint = sm.tint}
+                cell.byMat[sm.material] = r
                 cell.meshes[#cell.meshes + 1] = r
             end
             for _, c in ipairs(tri) do
@@ -856,8 +953,8 @@ local function join(pieces, a, d)
     local base   = {o = vec3(0, 0, 0), x = vec3(1, 0, 0), y = vec3(0, 1, 0), z = vec3(0, 0, 1), pv = vec3(0, 0, 0)}
     for _, piece in ipairs(pieces) do
         for _, sm in ipairs(put(piece.m, fit(base, piece, a, d))) do
-            sm.inst              = nil
-            meshes[#meshes + 1]  = sm
+            sm.inst = nil
+            meshes[#meshes + 1] = sm
             for _, v in ipairs(sm.verts) do
                 lo.x, lo.y, lo.z = math.min(lo.x, v.x), math.min(lo.y, v.y), math.min(lo.z, v.z)
                 hi.x, hi.y, hi.z = math.max(hi.x, v.x), math.max(hi.y, v.y), math.max(hi.z, v.z)
@@ -1070,6 +1167,90 @@ local function reset()
 end
 
 -- =============================================================================
+-- OWN MATERIALS
+-- =============================================================================
+
+local function glassDef(name, tint, tex)
+    local dir = glassTex .. (tex or "glass_transparent") .. "/"
+    local st  = {colorMap = dir .. (tex or "glass_transparent") .. "_d.dds", diffuseColor = tint, useAnisotropic = true, vertColor = true}
+    if not tex then
+        st.normalMap, st.reflectivityMap, st.roughnessFactor = dir .. "glass_transparent_n.dds", dir .. "glass_transparent_r.dds", 0.6
+    end
+    return {name = name, mapTo = name, class = "Material", Stages = {st, {}, {}, {}}, translucent = true, doubleSided = true, castShadows = false,
+            dynamicCubemap = true, groundType = "METAL", alphaRef = 0}
+end
+
+local ownMats = {
+    [darkMat] = {name = darkMat, mapTo = darkMat, class = "Material", version = 1.5,
+                             Stages = {{baseColorFactor = {0.03, 0.03, 0.03, 1}, roughnessFactor = 1, metallicFactor = 0}, {}, {}, {}}},
+    mage_glass_clear  = glassDef("mage_glass_clear", {1, 1, 1, 0.25}),
+    mage_glass        = glassDef("mage_glass", {1, 1, 1, 0.47}),
+    mage_glass_tinted = glassDef("mage_glass_tinted", {0.55, 0.62, 0.68, 0.75}),
+    mage_glass_dust   = glassDef("mage_glass_dust", {1, 1, 1, 1}, "glass_dust"),
+}
+
+local function frameDef(name, color, metal, rough)
+    return {name = name, mapTo = name, class = "Material", version = 1.5,
+            Stages = {{baseColorFactor = color, metallicFactor = metal, roughnessFactor = rough}, {}, {}, {}}}
+end
+ownMats.mage_frame_metal = frameDef("mage_frame_metal", {0.18, 0.19, 0.2, 1}, 1, 0.45)
+ownMats.mage_frame_alu   = frameDef("mage_frame_alu", {0.72, 0.73, 0.75, 1}, 1, 0.35)
+ownMats.mage_frame_white = frameDef("mage_frame_white", {0.92, 0.92, 0.9, 1}, 0, 0.6)
+ownMats.mage_frame_black = frameDef("mage_frame_black", {0.04, 0.04, 0.04, 1}, 0, 0.55)
+
+ownMats.mage_wood = {name = "mage_wood", mapTo = "mage_wood", class = "Material", groundType = "WOOD",
+                      Stages = {{colorMap = "/assets/materials/tileable/wood/eca_bld_wood/eca_bld_wood_d.dds", normalMap = "/assets/materials/tileable/wood/eca_bld_wood/eca_bld_wood_n.dds",
+                                 specularMap = "/assets/materials/tileable/wood/eca_bld_wood/eca_bld_wood_s.dds", useAnisotropic = true}, {}, {}, {}}}
+ownMats.mage_metal = {name = "mage_metal", mapTo = "mage_metal", class = "Material", version = 1.5, groundType = "METAL", doubleSided = true,
+                      Stages = {{ambientOcclusionMap = "/assets/materials/tileable/metal/metal_plates/t_metal_plates_ao.data.png",
+                                 baseColorMap = "/assets/materials/tileable/metal/metal_plates/t_metal_plates_b.color.png", metallicFactor = 0.8,
+                                 metallicMap = "/assets/materials/tileable/metal/metal_plates/t_metal_plates_m.data.png",
+                                 normalMap = "/assets/materials/tileable/metal/metal_plates/t_metal_plates_nm.normal.png",
+                                 roughnessMap = "/assets/materials/tileable/metal/metal_plates/t_metal_plates_r.data.png", pixelSpecular = true}, {}, {}, {}}}
+ownMats.mage_solar_panel = {name = "mage_solar_panel", mapTo = "mage_solar_panel", class = "Material", version = 1.5, annotation = "BUILDINGS", dynamicCubemap = true,
+                            Stages = {{baseColorMap = "/assets/materials/tileable/tile/solar_panel/t_solarpanel_b.color.png", metallicFactor = 0.65,
+                                       metallicMap = "/assets/materials/tileable/tile/solar_panel/t_solarpanel_m.data.png", pixelSpecular = true,
+                                       roughnessMap = "/assets/materials/tileable/tile/solar_panel/t_solarpanel_r.data.png"}, {}, {}, {}}}
+ownMats.mage_check = {name = "mage_check", mapTo = "mage_check", class = "Material", version = 1.5, Stages = {{baseColorMap = own .. "mage_check.png", roughnessFactor = 1, metallicFactor = 0}, {}, {}, {}}}
+
+local glassList = {"mage_glass_clear", "mage_glass", "mage_glass_tinted", "mage_glass_dust"}
+local frameList = {"mage_frame_metal", "mage_frame_alu", "mage_frame_white", "mage_frame_black"}
+
+local function isGlass(name)
+    if not name then return false end
+    for _, n in ipairs(glassList) do if n == name then return true end end
+    return name:lower():find("glass", 1, true) ~= nil and not name:find("^mage_van_") and not ownMats[name]
+end
+
+local function ownMat(name)
+    return ownMats[name]
+end
+
+local function twoSided(name)
+    local own = ownMats[name]
+    if own then return own.doubleSided == true end
+    local mat = scenetree.findObject(name)
+    local v   = mat and tostring(mat:getField("doubleSided", 0))
+    return v == "1" or v == "true"
+end
+
+local glassCache = {world = -1, list = {}}
+
+local function glasses()
+    if glassCache.world == Common.world() then return glassCache.list end
+    local out = {}
+    for _, n in ipairs(glassList) do out[#out + 1] = n end
+    local more = {}
+    for _, n in ipairs(scenetree.findClassObjects("Material") or {}) do
+        if n:lower():find("glass", 1, true) and not ownMats[n] then more[#more + 1] = n end
+    end
+    table.sort(more)
+    for _, n in ipairs(more) do out[#out + 1] = n end
+    glassCache = {world = Common.world(), list = out}
+    return out
+end
+
+-- =============================================================================
 -- PUBLIC API
 -- =============================================================================
 
@@ -1093,6 +1274,7 @@ M.drawn      = drawn
 M.onFace     = onFace
 M.copied     = copied
 M.packMat    = packMat
+M.packWalls  = packWallList
 M.listed     = listed
 M.atlases    = atlases
 M.customs    = customs
@@ -1103,10 +1285,14 @@ M.libFile    = libFile
 M.objDir     = objDir
 M.outline    = outline
 M.list       = list
+M.pool       = pool
+M.kindHas    = kindHas
 M.label      = label
 M.put        = put
 M.place      = place
 M.cutAt      = cutAt
+M.passDoor   = passDoor
+M.keep       = keep
 M.axes       = axes
 M.tile       = tile
 M.fit        = fit
@@ -1118,6 +1304,13 @@ M.openDoor   = openDoor
 M.hallMin    = hallMin
 M.upMax      = upMax
 M.darkMat    = darkMat
+M.ownMat     = ownMat
+M.twoSided   = twoSided
+M.glasses    = glasses
+M.isGlass    = isGlass
+M.frameMats  = frameList
+M.frameMat   = frameList[1]
+M.glassMat   = glassList[1]
 M.reset      = reset
 M.atlasOf    = atlasOf
 M.rolls      = rolls

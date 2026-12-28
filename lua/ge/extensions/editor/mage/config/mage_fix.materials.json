@@ -1,0 +1,2369 @@
+{
+  "mage_fix_Birch_Bark_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/birch/t_birch_bark/t_birch_bark_ao.data.png",
+        "baseColorFactor": [
+          0.854701996,
+          0.854701996,
+          0.854701996,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/birch/t_birch_bark/t_birch_bark_b.color.png",
+        "detailBaseColorMapStrength": 3,
+        "detailMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tropical_bark_variation_1_detail.data.png",
+        "detailScale": [
+          0.25,
+          2
+        ],
+        "normalMap": "/assets/materials/tree/birch/t_birch_bark/t_birch_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/birch/t_birch_bark/t_birch_bark_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "Birch_Bark_01",
+    "materialTag0": "vegetation",
+    "materialTag1": "beamng",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "materialTag4": "east_coast_usa",
+    "name": "mage_fix_Birch_Bark_01",
+    "version": 1.5
+  },
+  "mage_fix_Birch_Branch_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/birch/t_birch_branch/t_birch_branch_ao.data.png",
+        "baseColorFactor": [
+          0.608137012,
+          0.608137012,
+          0.608137012,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/birch/t_birch_branch/t_birch_branch_b.color.png",
+        "normalMap": "/assets/materials/tree/birch/t_birch_branch/t_birch_branch_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/birch/t_birch_branch/t_birch_branch_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/birch/t_birch_branch/t_birch_branch_r.data.png",
+        "specular": [
+          0.992156982,
+          0.992156982,
+          0.992156982,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 60,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "WOOD",
+    "invertBackFaceNormals": true,
+    "mapTo": "Birch_Branch_01",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_Birch_Branch_01",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.00999999978,
+    "version": 1.5
+  },
+  "mage_fix_Moss_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_moss/t_moss_ao.data.png",
+        "baseColorFactor": [
+          0.996078491,
+          0.996078491,
+          0.996078491,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/oak/t_moss/t_moss_b.color.png",
+        "detailNormalMapStrength": 1.5,
+        "detailScale": [
+          0.100000001,
+          0.100000001
+        ],
+        "normalMap": "/assets/materials/tree/oak/t_moss/t_moss_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_moss/t_moss_o.data.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_moss/t_moss_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 139,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "GRASS",
+    "mapTo": "Moss_01",
+    "materialTag0": "beamng",
+    "materialTag1": "beamng",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_Moss_01",
+    "specularStrength0": "0.392157",
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_Oak_bark_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          0.862744987,
+          0.862744987,
+          0.862744987,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_b.color.png",
+        "detailBaseColorMapStrength": 1.5,
+        "detailMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tropical_bark_variation_1_detail.data.png",
+        "detailNormalMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tro_bark_01_detail_nm.normal.png",
+        "detailScale": [
+          0.100000001,
+          0.5
+        ],
+        "normalMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "Oak_bark_01",
+    "materialTag0": "beamng",
+    "materialTag1": "beamng",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_Oak_bark_01",
+    "roundType": "WOOD",
+    "specularStrength0": "0.392157",
+    "version": 1.5
+  },
+  "mage_fix_Oak_branch_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_branch_01/t_oak_branch_ao.data.png",
+        "baseColorFactor": [
+          0.590524971,
+          0.590524971,
+          0.590524971,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_branch_01/t_oak_branch_b.color.png",
+        "detailNormalMapStrength": 1.5,
+        "detailScale": [
+          0.100000001,
+          0.100000001
+        ],
+        "normalMap": "/assets/materials/tree/oak/t_oak_branch_01/t_oak_branch_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_oak_branch_01/t_oak_branch_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_branch_01/t_oak_branch_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 50,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "WOOD",
+    "invertBackFaceNormals": true,
+    "mapTo": "Oak_branch_01",
+    "materialTag0": "beamng",
+    "materialTag1": "beamng",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "materialTag4": "BNG_sky",
+    "name": "mage_fix_Oak_branch_01",
+    "specularStrength0": "0.392157",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.00999999978,
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_Oak_branch_02": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_branch_02/t_oak_branch_02_ao.data.png",
+        "baseColorFactor": [
+          0.471644998,
+          0.471644998,
+          0.471644998,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_branch_02/t_oak_branch_02_b.color.png",
+        "detailNormalMapStrength": 1.5,
+        "detailScale": [
+          0.100000001,
+          0.100000001
+        ],
+        "normalMap": "/assets/materials/tree/oak/t_oak_branch_02/t_oak_branch_02_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_oak_branch_02/t_oak_branch_02_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_branch_02/t_oak_branch_02_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 75,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "WOOD",
+    "invertBackFaceNormals": true,
+    "mapTo": "Oak_branch_02",
+    "materialTag0": "beamng",
+    "materialTag1": "beamng",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "materialTag4": "BNG_sky",
+    "name": "mage_fix_Oak_branch_02",
+    "specularStrength0": "0.392157",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.00999999978,
+    "version": 1.5
+  },
+  "mage_fix_beech_branch_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/beech/t_beech_branch_01/t_beech_branch_ao.data.png",
+        "baseColorFactor": [
+          0.766642988,
+          0.766642988,
+          0.766642988,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/beech/t_beech_branch_01/t_beech_branch_b.color.png",
+        "normalMap": "/assets/materials/tree/beech/t_beech_branch_01/t_beech_branch_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/beech/t_beech_branch_01/t_beech_branch_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/beech/t_beech_branch_01/t_beech_branch_r.data.png",
+        "specular": [
+          0.992156982,
+          0.992156982,
+          0.992156982,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 75,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "WOOD",
+    "invertBackFaceNormals": true,
+    "mapTo": "beech_branch_01",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_beech_branch_01",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.00999999978,
+    "version": 1.5
+  },
+  "mage_fix_beech_trunk": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_ao.data.png",
+        "baseColorFactor": [
+          0.872313976,
+          0.854497015,
+          0.757090986,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_b.color.png",
+        "detailMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tropical_bark_variation_1_detail.data.png",
+        "detailScale": [
+          0.5,
+          2
+        ],
+        "normalMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_nm.normal.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/beech/t_beech_trunk/t_beech_bark_r.data.png",
+        "specular": [
+          0.149019614,
+          0.149019614,
+          0.149019614,
+          1
+        ]
+      },
+      {
+        "baseColorFactor": [
+          0.992156923,
+          0.992156923,
+          0.992156923,
+          1
+        ]
+      },
+      {},
+      {}
+    ],
+    "alphaRef": 10,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "beech_trunk",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_beech_trunk",
+    "specularStrength0": "0.392157",
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_cork_oak": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/cork_oak/t_cork_oak/t_cork_oak_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/cork_oak/t_cork_oak/t_cork_oak_b.color.png",
+        "normalMap": "/assets/materials/tree/cork_oak/t_cork_oak/t_cork_oak_nm.normal.png",
+        "normalMapStrength": 2,
+        "opacityMap": "/assets/materials/tree/cork_oak/t_cork_oak/t_cork_oak_o.data.png",
+        "roughnessMap": "/assets/materials/tree/cork_oak/t_cork_oak/t_cork_oak_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 100,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "WOOD",
+    "invertBackFaceNormals": true,
+    "mapTo": "cork_oak",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_cork_oak",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_cork_oak_trunk": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/cork_oak/t_cork_oak_trunk/t_cork_oak_trunk_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/cork_oak/t_cork_oak_trunk/t_cork_oak_trunk_b.color.png",
+        "detailBaseColorMapStrength": 1.5,
+        "detailMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tropical_bark_variation_1_detail.data.png",
+        "detailNormalMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tro_bark_01_detail_nm.normal.png",
+        "detailScale": [
+          0.5,
+          0.25
+        ],
+        "normalMap": "/assets/materials/tree/cork_oak/t_cork_oak_trunk/t_cork_oak_trunk_nm.normal.png",
+        "normalMapStrength": 1.5,
+        "roughnessMap": "/assets/materials/tree/cork_oak/t_cork_oak_trunk/t_cork_oak_trunk_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 85,
+    "annotation": "NATURE",
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "cork_oak_trunk",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_cork_oak_trunk",
+    "version": 1.5
+  },
+  "mage_fix_holm_oak_branches": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/holm_oak/t_holm_oak_branches/t_holm_oak_branches_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/holm_oak/t_holm_oak_branches/t_holm_oak_branches_b.color.png",
+        "detailNormalMap": "/assets/materials/tree/cork_oak/t_cork_oak_trunk/t_cork_oak_trunk_nm.normal.png",
+        "detailNormalMapStrength": 3,
+        "detailScale": [
+          2,
+          4
+        ],
+        "normalMap": "/assets/materials/tree/holm_oak/t_holm_oak_branches/t_holm_oak_branches_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/holm_oak/t_holm_oak_branches/t_holm_oak_branches_o.data.png",
+        "roughnessMap": "/assets/materials/tree/holm_oak/t_holm_oak_branches/t_holm_oak_branches_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 70,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "holm_oak_branches",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_holm_oak_branches",
+    "specularStrength0": "0.490196",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.00999999978,
+    "version": 1.5
+  },
+  "mage_fix_holm_oak_trunk": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/holm_oak/t_holm_oak_trunk/t_holm_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          1,
+          0.999989986,
+          0.999989986,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/holm_oak/t_holm_oak_trunk/t_holm_oak_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/holm_oak/t_holm_oak_trunk/t_holm_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/holm_oak/t_holm_oak_trunk/t_holm_oak_bark_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 85,
+    "annotation": "NATURE",
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "holm_oak_trunk",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_holm_oak_trunk",
+    "version": 1.5
+  },
+  "mage_fix_leaves_strong": {
+    "Stages": [
+      {},
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "class": "Material",
+    "groundDepth": 0.600000024,
+    "groundType": "leaves_strong",
+    "mapTo": "leaves_strong",
+    "name": "mage_fix_leaves_strong"
+  },
+  "mage_fix_leaves_thin": {
+    "Stages": [
+      {},
+      {},
+      {},
+      {}
+    ],
+    "class": "Material",
+    "groundDepth": 1,
+    "groundType": "leaves_thin",
+    "mapTo": "leaves_thin",
+    "name": "mage_fix_leaves_thin"
+  },
+  "mage_fix_generibush_leaves": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/foliage/bush/t_generibush_leaves/t_generic_bush_ao.data.png",
+        "baseColorMap": "/assets/materials/foliage/bush/t_generibush_leaves/t_generic_bush_b.color.png",
+        "normalMap": "/assets/materials/foliage/bush/t_generibush_leaves/t_generic_bush_nm.normal.png",
+        "opacityMap": "/assets/materials/foliage/bush/t_generibush_leaves/t_generic_bush_o.data.png",
+        "roughnessMap": "/assets/materials/foliage/bush/t_generibush_leaves/t_generic_bush_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 90,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "generibush_leaves",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_generibush_leaves",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_italy_medieval_stone_wall_decals": {
+    "Stages": [
+      {
+        "colorMap": "/assets/materials/trim/stone/italy_medieval_stone_wall_decals/italy_medieval_stone_wall_decals_d.dds",
+        "detailNormalMapStrength": 0.5,
+        "detailScale": [
+          0.400000006,
+          0.400000006
+        ],
+        "diffuseColor": [
+          0.99607801437378,
+          0.99607801437378,
+          0.99607801437378,
+          1
+        ],
+        "normalMap": "/assets/materials/trim/stone/italy_medieval_stone_wall_decals/italy_medieval_stone_wall_decals_n.dds",
+        "specular": [
+          0.99607801437378,
+          0.99607801437378,
+          0.99607801437378,
+          1
+        ],
+        "specularPower": 19,
+        "useAnisotropic": true,
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 229,
+    "alphaTest": true,
+    "class": "Material",
+    "groundType": "ROCK",
+    "mapTo": "italy_medieval_stone_wall_decals",
+    "materialTag0": "beamng",
+    "materialTag1": "italy",
+    "name": "mage_fix_italy_medieval_stone_wall_decals",
+    "specularStrength0": "0.490196"
+  },
+  "mage_fix_m_oak_leaves_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_leaves_02/t_oak_leaves_02_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_r.data.png",
+        "specular": [
+          0.894329011,
+          0.894329011,
+          0.894329011,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 120,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "m_oak_leaves_01",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_m_oak_leaves_01",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_oak_leaves_02": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_leaves_02/t_oak_leaves_02_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 120,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "m_oak_leaves_02",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_m_oak_leaves_02",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_oak_leaves_03": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_ao.data.png",
+        "baseColorFactor": [
+          0.775448978,
+          0.775448978,
+          0.775448978,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_leaves_03/t_oak_leaves_03_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 90,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "m_oak_leaves_03",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_m_oak_leaves_03",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.5,
+    "version": 1.5
+  },
+  "mage_fix_m_ind_beech_leaves": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/beech/t_beech_leaves/t_beech_leaves_ao.data.png",
+        "baseColorFactor": [
+          0.992156923,
+          0.992156923,
+          0.992156923,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/beech/t_beech_leaves/t_beech_leaves_b.color.png",
+        "normalMap": "/assets/materials/tree/beech/t_beech_leaves/t_beech_leaves_nm.normal.png",
+        "normalMapStrength": 0.5,
+        "opacityMap": "/assets/materials/tree/beech/t_beech_leaves/t_beech_leaves_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/beech/t_beech_leaves/t_beech_leaves_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 105,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "m_ind_beech_leaves",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "materialTag4": "east_coast_usa",
+    "name": "mage_fix_m_ind_beech_leaves",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_m_ind_beech_blocker": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/beech/t_beech_blocker/t_beech_blocker_ao.data.png",
+        "baseColorFactor": [
+          0.769913971,
+          0.828284979,
+          0.682407975,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/beech/t_beech_blocker/t_beech_blocker_b.color.png",
+        "normalMap": "/assets/materials/tree/beech/t_beech_blocker/t_beech_blocker_nm.normal.png",
+        "normalMapStrength": 1.5,
+        "opacityMap": "/assets/materials/tree/beech/t_beech_blocker/t_beech_blocker_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/beech/t_beech_blocker/t_beech_blocker_r.data.png",
+        "specular": [
+          0.793061018,
+          0.793061018,
+          0.793061018,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 90,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "WOOD",
+    "invertBackFaceNormals": true,
+    "mapTo": "m_ind_beech_blocker",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_m_ind_beech_blocker",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_m_ind_birch_leaves_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/birch/t_birch_leaves/t_birch_leaves_ao.data.png",
+        "baseColorFactor": [
+          0.996078491,
+          0.996078491,
+          0.996078491,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/birch/t_birch_leaves/t_birch_leaves_b.color.png",
+        "normalMap": "/assets/materials/tree/birch/t_birch_leaves/t_birch_leaves_nm.normal.png",
+        "normalMapStrength": 0.5,
+        "opacityMap": "/assets/materials/tree/birch/t_birch_leaves/t_birch_leaves_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/birch/t_birch_leaves/t_birch_leaves_r.data.png",
+        "specular": [
+          0.992156923,
+          0.992156923,
+          0.992156923,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 100,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "m_ind_birch_leaves_01",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "materialTag4": "east_coast_usa",
+    "name": "mage_fix_m_ind_birch_leaves_01",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_oak_leaves_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/oak/t_italy_oak_leaves/t_italy_oak_leaves_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_r.data.png",
+        "specular": [
+          0.894329011,
+          0.894329011,
+          0.894329011,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "oak_leaves_01",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_oak_leaves_01",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_oak_leaves_distant": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_leaves_distant/t_oak_leaves_distant_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_leaves_distant/t_oak_leaves_distant_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_leaves_distant/t_oak_leaves_distant_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_oak_leaves_distant/t_oak_leaves_distant_o.data.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_leaves_distant/t_oak_leaves_distant_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 90,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "dynamicCubemap": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_oak_leaves_distant",
+    "name": "mage_fix_m_oak_leaves_distant",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_m_palm_trunk": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/palm/m_palm_trunk/t_palm_trunk_ao.data.png",
+        "baseColorFactor": [
+          0.825949013,
+          0.825949013,
+          0.825949013,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/palm/m_palm_trunk/t_palm_trunk_b.color.png",
+        "detailBaseColorMapStrength": 0.100000001,
+        "detailMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark/t_eucalyptus_bark_b.color.png",
+        "detailNormalMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark/t_eucalyptus_bark_nm.normal.png",
+        "detailNormalMapStrength": 2,
+        "normalMap": "/assets/materials/tree/palm/m_palm_trunk/t_palm_trunk_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/palm/m_palm_trunk/t_palm_trunk_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "WOOD",
+    "mapTo": "m_palm_trunk",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_m_palm_trunk",
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_m_fanpalm_leaves": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/palm/m_fanpalm_leaves/t_fanpalm_leaves_ao.data.png",
+        "baseColorFactor": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/palm/m_fanpalm_leaves/t_fanpalm_leaves_b.color.png",
+        "normalMap": "/assets/materials/tree/palm/m_fanpalm_leaves/t_fanpalm_leaves_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/palm/m_fanpalm_leaves/t_fanpalm_leaves_o.data.png",
+        "roughnessFactor": 0.699999988,
+        "roughnessMap": "/assets/materials/tree/palm/m_fanpalm_leaves/t_fanpalm_leaves_r.data.png",
+        "specular": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 80,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_fanpalm_leaves",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_m_fanpalm_leaves",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_m_fanpalm_leaves_02": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/palm/m_fanpalm_leaves_02/t_fanpalm_leaves_02_o.data.png",
+        "baseColorMap": "/assets/materials/tree/palm/m_fanpalm_leaves_02/t_fanpalm_leaves_02_b.color.png",
+        "normalMap": "/assets/materials/tree/palm/m_fanpalm_leaves_02/t_fanpalm_leaves_02_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/palm/m_fanpalm_leaves_02/t_fanpalm_leaves_02_o.data.png",
+        "roughnessMap": "/assets/materials/tree/palm/m_fanpalm_leaves_02/t_fanpalm_leaves_02_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 70,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_fanpalm_leaves_02",
+    "name": "mage_fix_m_fanpalm_leaves_02",
+    "subSurface": true,
+    "version": 1.5
+  },
+  "mage_fix_italy_curb_concrete": {
+    "Stages": [
+      {
+        "colorMap": "/levels/italy/art/shapes/buildings/italy_curb_concrete_d.dds",
+        "detailScale": [
+          12,
+          12
+        ],
+        "normalMap": "/levels/italy/art/shapes/buildings/italy_curb_concrete_n.dds",
+        "specularMap": "/levels/italy/art/shapes/buildings/italy_curb_concrete_s.dds",
+        "useAnisotropic": true,
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "SIDEWALK",
+    "class": "Material",
+    "groundType": "ASPHALT_OLD",
+    "mapTo": "italy_curb_concrete",
+    "materialTag0": "beamng",
+    "materialTag1": "italy",
+    "name": "mage_fix_italy_curb_concrete",
+    "translucentBlendOp": "None"
+  },
+  "mage_fix_italy_poles_lights_etc": {
+    "Stages": [
+      {
+        "colorMap": "/assets/materials/baked_props/italy_poles_lights_etc/italy_poles_lights_etc_d.dds",
+        "detailScale": [
+          6,
+          6
+        ],
+        "normalMap": "/assets/materials/baked_props/italy_poles_lights_etc/italy_poles_lights_etc_n.dds",
+        "specularMap": "/assets/materials/baked_props/italy_poles_lights_etc/italy_poles_lights_etc_s.dds",
+        "useAnisotropic": true,
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "METAL",
+    "mapTo": "italy_poles_lights_etc",
+    "materialTag0": "beamng",
+    "materialTag1": "italy",
+    "name": "mage_fix_italy_poles_lights_etc",
+    "translucentBlendOp": "None"
+  },
+  "mage_fix_m_oak_leaves_02_distant": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_leaves_distant/t_oak_leaves_distant_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/oak/t_italy_oak_leaves_02_distant/t_italy_oak_leaves_02_distant_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_leaves_distant/t_oak_leaves_distant_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_oak_leaves_distant/t_oak_leaves_distant_o.data.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_leaves_distant/t_oak_leaves_distant_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 80,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "dynamicCubemap": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_oak_leaves_02_distant",
+    "name": "mage_fix_m_oak_leaves_02_distant",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_oak_leaves": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/oak_leaves/t_oak_leaves_wcusa_ao.data.png",
+        "baseColorFactor": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/oak/oak_leaves/t_oak_leaves_wcusa_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/oak_leaves/t_oak_leaves_wcusa_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/oak_leaves/t_oak_leaves_wcusa_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/oak/oak_leaves/t_oak_leaves_wcusa_r.data.png",
+        "specular": [
+          0.992156982,
+          0.992156982,
+          0.992156982,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 90,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "oak_leaves",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_oak_leaves",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.699999988,
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_oak_leaves_02": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_leaves_02/t_oak_leaves_02_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_leaves_01/t_oak_leaves_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 120,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "oak_leaves_02",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_oak_leaves_02",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_oak_trunk": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          0.777055979,
+          0.750859976,
+          0.735948026,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_b.color.png",
+        "normalMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/oak/t_oak_bark/t_oak_bark_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "oak_trunk",
+    "materialTag0": "vegetation",
+    "materialTag1": "beamng",
+    "materialTag2": "Natural",
+    "name": "mage_fix_oak_trunk",
+    "version": 1.5
+  },
+  "mage_fix_trafficlight": {
+    "Stages": [
+      {
+        "animFlags": 16,
+        "baseColorMap": "/assets/materials/utility/trafficLight/instanced_trafficlight_lights.png",
+        "colorPaletteMap": "/assets/materials/utility/trafficLight/instanced_trafficlight_palette.color.png",
+        "emissive": true,
+        "emissiveFactor": [
+          1,
+          1,
+          1
+        ],
+        "emissiveIntensityNits": 5000,
+        "emissiveMap": "/assets/materials/utility/trafficLight/instanced_trafficlight_lights.png",
+        "instanceDiffuse": true,
+        "instanceEmissive": true,
+        "pixelSpecular": true,
+        "roughnessFactor": 0.607767701,
+        "sequenceFramePerSec": 10,
+        "sequenceSegmentSize": 0.00139999995,
+        "vertColor": true,
+        "vertColorEmissive": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 239,
+    "annotation": "TRAFFIC_SIGNALS",
+    "castShadows": false,
+    "class": "Material",
+    "groundType": "METAL",
+    "mapTo": "trafficlight",
+    "materialTag0": "beamng",
+    "materialTag1": "vehicle",
+    "name": "mage_fix_trafficlight",
+    "translucent": true,
+    "translucentBlendOp": "AddAlpha",
+    "version": 1.5
+  },
+  "mage_fix_curbs": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/trim/concrete/curbs/t_curbs_ao.data.png",
+        "baseColorMap": "/assets/materials/trim/concrete/curbs/t_curbs_b.color.png",
+        "detailNormalMap": "/assets/materials/breakup/curbs/t_asphalt_detail_04.normal.png",
+        "detailScale": [
+          1.5,
+          0.75
+        ],
+        "normalMap": "/assets/materials/trim/concrete/curbs/t_curbs_nm.normal.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/trim/concrete/curbs/t_curbs_r.data.png",
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 0,
+    "annotation": "SIDEWALK",
+    "class": "Material",
+    "mapTo": "curbs",
+    "materialTag0": "beamng",
+    "materialTag1": "vehicle",
+    "name": "mage_fix_curbs",
+    "translucent": true,
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_cypress": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/cypress/t_cypress_leaves/t_cypress_leaves_ao.data.png",
+        "baseColorFactor": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/cypress/t_cypress_leaves/t_cypress_leaves_b.color.png",
+        "normalMap": "/assets/materials/tree/cypress/t_cypress_leaves/t_cypress_leaves_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/cypress/t_cypress_leaves/t_cypress_leaves_o.data.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tree/cypress/t_cypress_leaves/t_cypress_leaves_r.data.png",
+        "specular": [
+          0.992156982,
+          0.992156982,
+          0.992156982,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 100,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "cypress",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_cypress",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_eca_bld_metalbeams": {
+    "Stages": [
+      {
+        "colorMap": "/assets/materials/trim/metal/eca_bld_metalbeams/eca_bld_metalbeams_d.dds",
+        "detailMap": "/assets/materials/trim/metal/eca_bld_metalbeams/detail_grunge_01_low_desat.dds",
+        "detailScale": [
+          0.200000003,
+          0.200000003
+        ],
+        "normalMap": "/assets/materials/trim/metal/eca_bld_metalbeams/eca_bld_metalbeams_n.dds",
+        "specularMap": "/assets/materials/trim/metal/eca_bld_metalbeams/eca_bld_metalbeams_s.dds",
+        "useAnisotropic": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "TRAFFIC_SIGNS",
+    "class": "Material",
+    "groundType": "METAL",
+    "mapTo": "eca_bld_metalbeams",
+    "materialTag0": "beamng",
+    "materialTag1": "building",
+    "materialTag2": "east_coast_usa",
+    "name": "mage_fix_eca_bld_metalbeams",
+    "translucentBlendOp": "None"
+  },
+  "mage_fix_eca_bld_wood": {
+    "Stages": [
+      {
+        "colorMap": "/assets/materials/tileable/wood/eca_bld_wood/eca_bld_wood_d.dds",
+        "normalMap": "/assets/materials/tileable/wood/eca_bld_wood/eca_bld_wood_n.dds",
+        "overlayMap": "/assets/materials/tileable/road/eca_asphalt/eca_breakup_texture.dds",
+        "specularMap": "/assets/materials/tileable/wood/eca_bld_wood/eca_bld_wood_s.dds",
+        "useAnisotropic": true,
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "BUILDINGS",
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "eca_bld_wood",
+    "materialTag0": "beamng",
+    "materialTag1": "building",
+    "materialTag2": "east_coast_usa",
+    "name": "mage_fix_eca_bld_wood",
+    "translucentBlendOp": "None"
+  },
+  "mage_fix_garbage": {
+    "Stages": [
+      {
+        "colorMap": "/assets/materials/baked_props/garbage/garbage_d.dds",
+        "normalMap": "/assets/materials/baked_props/garbage/garbage_n.dds",
+        "pixelSpecular": true,
+        "specularMap": "/assets/materials/baked_props/garbage/garbage_s.dds",
+        "useAnisotropic": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "OBSTACLES",
+    "class": "Material",
+    "groundType": "METAL",
+    "mapTo": "garbage",
+    "materialTag0": "beamng",
+    "materialTag1": "Utah",
+    "name": "mage_fix_garbage"
+  },
+  "mage_fix_grasses1": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/foliage/grass/t_wcusa_grasses/t_grass_01_ao.data.png",
+        "baseColorFactor": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ],
+        "baseColorMap": "/assets/materials/foliage/grass/t_wcusa_grasses/t_grass_01_b.color.png",
+        "normalMap": "/assets/materials/foliage/grass/t_wcusa_grasses/t_grass_01_nm.normal.png",
+        "opacityMap": "/assets/materials/foliage/grass/t_wcusa_grasses/t_grass_01_o.data.png",
+        "pixelSpecular": true,
+        "roughnessFactor": 0.621950269,
+        "roughnessMap": "/assets/materials/foliage/grass/t_wcusa_grasses/t_grass_01_r.data.png",
+        "specular": [
+          0.992156982,
+          0.992156982,
+          0.992156982,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 90,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "grasses1",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_grasses1",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_Italy_bld_ind_windows": {
+    "Stages": [
+      {
+        "colorMap": "/assets/materials/trim/plastic/italy_bld_ind_windows/Italy_bld_ind_windows_d.dds",
+        "detailNormalMapStrength": 0.5,
+        "detailScale": [
+          8,
+          8
+        ],
+        "diffuseColor": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          0.867999971
+        ],
+        "normalMap": "/assets/materials/trim/plastic/italy_bld_ind_windows/Italy_bld_ind_windows_n.dds",
+        "reflectivityMap": "/assets/materials/trim/plastic/italy_bld_ind_windows/Italy_bld_ind_windows_r.dds",
+        "roughnessFactor": 0.690170348,
+        "specular": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ],
+        "specularMap": "/assets/materials/trim/plastic/italy_bld_ind_windows/Italy_bld_ind_windows_s.dds",
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 197,
+    "alphaTest": true,
+    "class": "Material",
+    "dynamicCubemap": true,
+    "groundType": "PLASTIC",
+    "mapTo": "Italy_bld_ind_windows",
+    "materialTag0": "beamng",
+    "materialTag1": "italy",
+    "name": "mage_fix_Italy_bld_ind_windows",
+    "specularStrength0": "0.490196"
+  },
+  "mage_fix_m_asphalt_factory_01": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_asphalt_old_ao.data.png",
+        "baseColorFactor": [
+          0.999989986,
+          0.99999702,
+          1,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_asphalt_old_b.color.png",
+        "detailMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_macro_concrete_detail.data.png",
+        "detailNormalMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_macro_concrete_nm.normal.png",
+        "detailNormalMapStrength": 0.349999994,
+        "detailScale": [
+          0.0700000003,
+          0.0700000003
+        ],
+        "normalMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_asphalt_old_nm.normal.png",
+        "roughnessMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_asphalt_old_r.data.png",
+        "vertColor": true
+      },
+      {
+        "ambientOcclusionMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_macro_asphalt_old_ao.data.png",
+        "ambientOcclusionMapUseUV": 1,
+        "baseColorFactor": [
+          0.912209988,
+          0.912200987,
+          0.912200987,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_macro_asphalt_old_02_b.color.png",
+        "diffuseMapUseUV": 1,
+        "normalMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_macro_asphalt_old_nm.normal.png",
+        "normalMapStrength": 5,
+        "normalMapUseUV": 1,
+        "opacityFactor": 0.298000008,
+        "roughnessMap": "/assets/materials/tileable/road/m_asphalt_factory_01/t_macro_asphalt_old_r.data.png",
+        "roughnessMapUseUV": 1
+      },
+      {},
+      {}
+    ],
+    "activeLayers": 2,
+    "annotation": "ASPHALT",
+    "class": "Material",
+    "groundType": "ASPHALT_OLD",
+    "mapTo": "m_asphalt_factory_01",
+    "name": "mage_fix_m_asphalt_factory_01",
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_m_cypress_distant": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/cypress/t_cypress_leaves_distant/t_cypress_leaves_distant_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/cypress/t_cypress_leaves_distant/t_cypress_leaves_distant_b.color.png",
+        "normalMap": "/assets/materials/tree/cypress/t_cypress_leaves_distant/t_cypress_leaves_distant_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/cypress/t_cypress_leaves_distant/t_cypress_leaves_distant_o.data.png",
+        "roughnessMap": "/assets/materials/tree/cypress/t_cypress_leaves_distant/t_cypress_leaves_distant_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 75,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "dynamicCubemap": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_cypress_distant",
+    "name": "mage_fix_m_cypress_distant",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_m_eucalyptus_bark": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark/t_eucalyptus_bark_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark/t_eucalyptus_bark_b.color.png",
+        "detailBaseColorMapStrength": 3,
+        "detailMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tropical_bark_variation_1_detail.data.png",
+        "detailNormalMapStrength": 0.25,
+        "detailScale": [
+          0.25,
+          1
+        ],
+        "normalMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark/t_eucalyptus_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark/t_eucalyptus_bark_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "class": "Material",
+    "mapTo": "m_eucalyptus_bark",
+    "name": "mage_fix_m_eucalyptus_bark",
+    "version": 1.5
+  },
+  "mage_fix_m_eucalyptus_bark_02": {
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark_02/t_eucalyptus_bark_02_b.color.png",
+        "detailBaseColorMapStrength": 2,
+        "detailNormalMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tro_bark_01_detail_nm.normal.png",
+        "detailScale": [
+          1,
+          4
+        ],
+        "normalMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark_02/t_eucalyptus_bark_02_nm.normal.png",
+        "normalMapStrength": 2,
+        "opacityMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark_02/t_eucalyptus_bark_02_o.data.png",
+        "roughnessMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_bark_02/t_eucalyptus_bark_02_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 147,
+    "alphaTest": true,
+    "class": "Material",
+    "mapTo": "m_eucalyptus_bark_02",
+    "name": "mage_fix_m_eucalyptus_bark_02",
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_eucalyptus_branches": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_branches/t_eucalyptus_branches_ao.data.png",
+        "baseColorFactor": [
+          0.915611982,
+          0.896906018,
+          0.872148991,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_branches/t_eucalyptus_branches_b.color.png",
+        "normalMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_branches/t_eucalyptus_branches_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_branches/t_eucalyptus_branches_o.data.png",
+        "roughnessMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_branches/t_eucalyptus_branches_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 90,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_eucalyptus_branches",
+    "name": "mage_fix_m_eucalyptus_branches",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.00999999978,
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_eucalyptus_foliage": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_foliage/t_eucalyptus_foliage_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_foliage/t_eucalyptus_foliage_b.color.png",
+        "normalMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_foliage/t_eucalyptus_foliage_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_foliage/t_eucalyptus_foliage_o.data.png",
+        "roughnessMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_foliage/t_eucalyptus_foliage_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_eucalyptus_foliage",
+    "name": "mage_fix_m_eucalyptus_foliage",
+    "subSurface": true,
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_eucalyptus_merged_foliage": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_merged_foliage/t_eucalyptus_merged_foliage_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_merged_foliage/t_eucalyptus_merged_foliage_b.color.png",
+        "normalMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_merged_foliage/t_eucalyptus_merged_foliage_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_merged_foliage/t_eucalyptus_merged_foliage_o.data.png",
+        "roughnessMap": "/assets/materials/tree/eucalyptus/m_eucalyptus_merged_foliage/t_eucalyptus_merged_foliage_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 80,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_eucalyptus_merged_foliage",
+    "name": "mage_fix_m_eucalyptus_merged_foliage",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.206,
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_pine_bark": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/t_pine/t_pine_bark/t_pine_bark_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/t_pine/t_pine_bark/t_pine_bark_b.color.png",
+        "detailBaseColorMapStrength": 0.5,
+        "detailMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tropical_bark_variation_1_detail.data.png",
+        "detailNormalMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tro_bark_01_detail_nm.normal.png",
+        "detailNormalMapStrength": 0.5,
+        "detailScale": [
+          0.100000001,
+          0.400000006
+        ],
+        "normalMap": "/assets/materials/tree/t_pine/t_pine_bark/t_pine_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/t_pine/t_pine_bark/t_pine_bark_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 0,
+    "class": "Material",
+    "mapTo": "m_pine_bark",
+    "name": "mage_fix_m_pine_bark",
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_m_pine_branch": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/t_pine/t_pine_leaves/t_pine_leaves_02_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/t_pine/t_pine_leaves/t_pine_leaves_02_b.color.png",
+        "normalMap": "/assets/materials/tree/t_pine/t_pine_leaves/t_pine_leaves_02_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/t_pine/t_pine_leaves/t_pine_leaves_02_o.data.png",
+        "roughnessFactor": 0.699999988,
+        "roughnessMap": "/assets/materials/tree/t_pine/t_pine_leaves/t_pine_leaves_02_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 100,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_pine_branch",
+    "name": "mage_fix_m_pine_branch",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_pine_branch_green": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/t_pine/t_pine_leaves/t_pine_leaves_02_ao.data.png",
+        "baseColorFactor": [
+          0.925149977,
+          0.925149977,
+          0.925149977,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/t_pine/t_pine_leaves_green/t_pine_leaves_green_b.color.png",
+        "normalMap": "/assets/materials/tree/t_pine/t_pine_leaves/t_pine_leaves_02_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/t_pine/t_pine_leaves/t_pine_leaves_02_o.data.png",
+        "roughnessFactor": 0.699999988,
+        "roughnessMap": "/assets/materials/tree/t_pine/t_pine_leaves/t_pine_leaves_02_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 100,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_pine_branch_green",
+    "name": "mage_fix_m_pine_branch_green",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentBlendOp": "None",
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_pine_dead_branch": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/t_pine/t_pine_dead_branch/t_pine_branch_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/t_pine/t_pine_dead_branch/t_pine_branch_b.color.png",
+        "normalMap": "/assets/materials/tree/t_pine/t_pine_dead_branch/t_pine_branch_nm.normal.png",
+        "normalMapStrength": 2,
+        "opacityMap": "/assets/materials/tree/t_pine/t_pine_dead_branch/t_pine_branch_o.data.png",
+        "roughnessMap": "/assets/materials/tree/t_pine/t_pine_dead_branch/t_pine_branch_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 80,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_pine_dead_branch",
+    "name": "mage_fix_m_pine_dead_branch",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.00999999978,
+    "translucentBlendOp": "None",
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_m_pine_merged_foliage": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/t_pine/t_pine_merged_foliage/t_pine_merged_foliage_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/t_pine/t_pine_merged_foliage/t_pine_merged_foliage_b.color.png",
+        "normalMap": "/assets/materials/tree/t_pine/t_pine_merged_foliage/t_pine_merged_foliage_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/t_pine/t_pine_merged_foliage/t_pine_merged_foliage_o.data.png",
+        "roughnessMap": "/assets/materials/tree/t_pine/t_pine_merged_foliage/t_pine_merged_foliage_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 50,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_pine_merged_foliage",
+    "name": "mage_fix_m_pine_merged_foliage",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_pine1": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/scots_pine/pine1/t_pine_leaves_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/scots_pine/pine1/t_pine_leaves_b.color.png",
+        "normalMap": "/assets/materials/tree/scots_pine/pine1/t_pine_leaves_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/scots_pine/pine1/t_pine_leaves_o.data.png",
+        "roughnessMap": "/assets/materials/tree/scots_pine/pine1/t_pine_leaves_r.data.png",
+        "specular": [
+          0.992156982,
+          0.992156982,
+          0.992156982,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 122,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "pine1",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_pine1",
+    "specularStrength0": "0",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.400000006,
+    "translucentZWrite": true,
+    "version": 1.5
+  },
+  "mage_fix_redwood_trunk": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/fir/douglasfir_trunk/t_wcu_oak_bark_ao.data.png",
+        "baseColorFactor": [
+          0.788658023,
+          0.76968497,
+          0.76087898,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/fir/douglasfir_trunk/t_douglasfir_trunk_b.color.png",
+        "detailBaseColorMapStrength": 1.5,
+        "detailMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tropical_bark_variation_1_detail.data.png",
+        "detailNormalMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tro_bark_01_detail_nm.normal.png",
+        "detailNormalMapStrength": 2,
+        "detailScale": [
+          2,
+          0.5
+        ],
+        "normalMap": "/assets/materials/tree/fir/douglasfir_trunk/t_wcu_oak_bark_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/fir/douglasfir_trunk/t_wcu_oak_bark_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "annotation": "NATURE",
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "redwood_trunk",
+    "materialTag0": "vegetation",
+    "materialTag1": "beamng",
+    "materialTag2": "Natural",
+    "name": "mage_fix_redwood_trunk",
+    "specularStrength0": "0.294118",
+    "version": 1.5
+  },
+  "mage_fix_signs_usa": {
+    "Stages": [
+      {
+        "colorMap": "/assets/materials/signage/signs_usa/eca_roadsigns_d.dds",
+        "pixelSpecular": true,
+        "roughnessFactor": 0.607767701,
+        "specularMap": "/assets/materials/signage/signs_usa/eca_roadsigns_s.dds",
+        "useAnisotropic": true,
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 64,
+    "alphaTest": true,
+    "annotation": "TRAFFIC_SIGNS",
+    "class": "Material",
+    "groundType": "METAL",
+    "mapTo": "signs_usa",
+    "materialTag0": "beamng",
+    "materialTag1": "vehicle",
+    "materialTag2": "east_coast_usa",
+    "name": "mage_fix_signs_usa",
+    "translucentBlendOp": "None"
+  },
+  "mage_fix_wca_objects_construction": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/baked_props/wca_objects_construction/t_wca_objects_construction_ao.data.png",
+        "baseColorMap": "/assets/materials/baked_props/wca_objects_construction/t_wca_objects_construction_b.color.png",
+        "metallicFactor": 0.335000008,
+        "metallicMap": "/assets/materials/baked_props/wca_objects_construction/t_wca_objects_construction_m.data.png",
+        "normalMap": "/assets/materials/baked_props/wca_objects_construction/t_wca_objects_construction_nm.normal.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/baked_props/wca_objects_construction/t_wca_objects_construction_r.data.png",
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 0,
+    "annotation": "OBSTACLES",
+    "class": "Material",
+    "dynamicCubemap": true,
+    "mapTo": "wca_objects_construction",
+    "materialTag0": "beamng",
+    "materialTag1": "vehicle",
+    "name": "mage_fix_wca_objects_construction",
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_m_scraggly_distant": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/scraggly/t_scraggly_distant/t_scraggly_distant_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/scraggly/t_scraggly_distant/t_scraggly_distant_b.color.png",
+        "normalMap": "/assets/materials/tree/scraggly/t_scraggly_distant/t_scraggly_distant_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/scraggly/t_scraggly_distant/t_scraggly_distant_o.data.png",
+        "roughnessMap": "/assets/materials/tree/scraggly/t_scraggly_distant/t_scraggly_distant_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 80,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "dynamicCubemap": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "m_scraggly_distant",
+    "name": "mage_fix_m_scraggly_distant",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_scraggly": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/scraggly/t_scraggly/t_scraggly_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/scraggly/t_scraggly/t_scraggly_b.color.png",
+        "normalMap": "/assets/materials/tree/scraggly/t_scraggly/t_scraggly_nm.normal.png",
+        "normalMapStrength": 2,
+        "opacityMap": "/assets/materials/tree/scraggly/t_scraggly/t_scraggly_o.data.png",
+        "roughnessMap": "/assets/materials/tree/scraggly/t_scraggly/t_scraggly_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 110,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "scraggly",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_scraggly",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_scraggly_branches": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/scraggly/t_scraggly_branches/t_scraggly_branches_ao.data.png",
+        "baseColorMap": "/assets/materials/tree/scraggly/t_scraggly_branches/t_scraggly_branches_b.color.png",
+        "detailNormalMap": "/assets/materials/tree/cork_oak/t_cork_oak_trunk/t_cork_oak_trunk_nm.normal.png",
+        "detailScale": [
+          2,
+          4
+        ],
+        "normalMap": "/assets/materials/tree/scraggly/t_scraggly_branches/t_scraggly_branches_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/scraggly/t_scraggly_branches/t_scraggly_branches_o.data.png",
+        "roughnessMap": "/assets/materials/tree/scraggly/t_scraggly_branches/t_scraggly_branches_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 70,
+    "alphaTest": true,
+    "annotation": "NATURE",
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "scraggly_branches",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_scraggly_branches",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.00999999978,
+    "version": 1.5
+  },
+  "mage_fix_tro_tree_2_branch": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_branch_02_ao.data.png",
+        "baseColorMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_branch_02_b.color.png",
+        "normalMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_branch_02_nm.normal.png",
+        "opacityMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_branch_02_o.data.png",
+        "roughnessMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_branch_02_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 50,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "tro_tree_2_branch",
+    "name": "mage_fix_tro_tree_2_branch",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.0500000007,
+    "version": 1.5
+  },
+  "mage_fix_tro_tree_2_leaves": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_tree_02_leaves_ao.data.png",
+        "baseColorFactor": [
+          1,
+          0.999989986,
+          0.999989986,
+          1
+        ],
+        "baseColorMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_tree_02_leaves_b.color.png",
+        "detailNormalMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/detail_normal_filler.normal.png",
+        "detailScale": [
+          1,
+          1
+        ],
+        "normalMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_tree_02_leaves_nm.normal.png",
+        "opacityMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_tree_02_leaves_o.data.png",
+        "roughnessFactor": 0.809000015,
+        "roughnessMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_tree_02_leaves_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 54,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "tro_tree_2_leaves",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_tro_tree_2_leaves",
+    "specularStrength0": "0.490196",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_tro_tree_2_trunk": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/tropical/tro_tree_2_trunk/t_tro_bark_02_ao.data.png",
+        "baseColorFactor": [
+          1,
+          0.999994993,
+          0.999989986,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/tropical/tro_tree_2_trunk/t_tro_bark_02_b.color.png",
+        "detailNormalMap": "/assets/materials/tree/tropical/tro_tree_1_trunk/t_tro_bark_01_detail_nm.normal.png",
+        "detailScale": [
+          1,
+          0.200000003
+        ],
+        "normalMap": "/assets/materials/tree/tropical/tro_tree_2_trunk/t_tro_bark_02_nm.normal.png",
+        "roughnessMap": "/assets/materials/tree/tropical/tro_tree_2_trunk/t_tro_bark_02_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "tro_tree_2_trunk",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_tro_tree_2_trunk",
+    "specularStrength0": "1.56863",
+    "version": 1.5
+  },
+  "mage_fix_tro_tree_leaves_filler": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_tree_02_leaves_ao.data.png",
+        "baseColorFactor": [
+          1,
+          0.999989986,
+          0.999989986,
+          1
+        ],
+        "baseColorMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_filler_leaves_b.color.png",
+        "detailNormalMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/detail_normal_filler.normal.png",
+        "normalMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_filler_leaves_nm.normal.png",
+        "opacityMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_filler_leaves_o.data.png",
+        "roughnessMap": "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/t_tro_filler_leaves_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 140,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "tro_tree_leaves_filler",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_tro_tree_leaves_filler",
+    "specularStrength0": "0.490196",
+    "subSurface": true,
+    "subSurfaceIntensity": 1,
+    "version": 1.5
+  },
+  "mage_fix_tro_vines_2d": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/levels/jungle_rock_island/art/shapes/trees/vines_tropical/t_tro_vines_ao.data.png",
+        "baseColorMap": "/levels/jungle_rock_island/art/shapes/trees/vines_tropical/t_tro_vines_b.color.png",
+        "normalMap": "/levels/jungle_rock_island/art/shapes/trees/vines_tropical/t_tro_vines_nm.normal.png",
+        "opacityMap": "/levels/jungle_rock_island/art/shapes/trees/vines_tropical/t_tro_vines_o.data.png",
+        "roughnessMap": "/levels/jungle_rock_island/art/shapes/trees/vines_tropical/t_tro_vines_r.data.png"
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 67,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "tro_vines_2d",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "materialTag3": "vegetation",
+    "name": "mage_fix_tro_vines_2d",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.0700000003,
+    "version": 1.5
+  },
+  "mage_fix_vegetation_palm_02": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_leaves_ao.data.png",
+        "baseColorFactor": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ],
+        "baseColorMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_leaves_b.color.png",
+        "normalMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_leaves_nm.normal.png",
+        "opacityMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_leaves_o.data.png",
+        "roughnessMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_leaves_r.data.png",
+        "specular": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 107,
+    "alphaTest": true,
+    "class": "Material",
+    "doubleSided": true,
+    "groundType": "LEAVES_THIN",
+    "invertBackFaceNormals": true,
+    "mapTo": "vegetation_palm_02",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_vegetation_palm_02",
+    "specularStrength0": "0.490196",
+    "subSurface": true,
+    "subSurfaceIntensity": 0.800000012,
+    "version": 1.5
+  },
+  "mage_fix_vegetation_palm_02_single_side": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tree/fan_palm/vegetation_palm_02/t_palm_leaves_ao.data.png",
+        "baseColorFactor": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tree/fan_palm/vegetation_palm_02/t_palm_leaves_b.color.png",
+        "detailNormalMapStrength": 0.300000012,
+        "detailScale": [
+          4,
+          4
+        ],
+        "normalMap": "/assets/materials/tree/fan_palm/vegetation_palm_02/t_palm_leaves_nm.normal.png",
+        "opacityMap": "/assets/materials/tree/fan_palm/vegetation_palm_02/t_palm_leaves_o.data.png",
+        "roughnessFactor": 0.672736585,
+        "roughnessMap": "/assets/materials/tree/fan_palm/vegetation_palm_02/t_palm_leaves_r.data.png",
+        "specular": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ]
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 107,
+    "alphaTest": true,
+    "class": "Material",
+    "groundType": "LEAVES_THIN",
+    "mapTo": "vegetation_palm_02_single_side",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_vegetation_palm_02_single_side",
+    "specularStrength0": "0.490196",
+    "version": 1.5
+  },
+  "mage_fix_vegetation_palm_trunk": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_trunk_ao.data.png",
+        "baseColorFactor": [
+          0.996078014,
+          0.996078014,
+          0.996078014,
+          1
+        ],
+        "baseColorMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_trunk_b.color.png",
+        "detailNormalMapStrength": 1.20000005,
+        "detailScale": [
+          0.100000001,
+          0.100000001
+        ],
+        "normalMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_trunk_nm.normal.png",
+        "overlayMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/vegetation_palm_bark_overlay_basecolor.png",
+        "roughnessMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_trunk_r.data.png"
+      },
+      {
+        "ambientOcclusionMapUseUV": 1,
+        "baseColorMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_trunk_overlay_b.color.png",
+        "detailMapUseUV": 1,
+        "diffuseMapUseUV": 1,
+        "metallicMapUseUV": 1,
+        "normalDetailMapUseUV": 1,
+        "normalMapUseUV": 1,
+        "opacityMap": "/levels/jungle_rock_island/art/shapes/trees/trees_palm/t_palm_trunk_overlay_o.data.png",
+        "opacityMapUseUV": 1,
+        "roughnessFactor": 0.725000024,
+        "roughnessMapUseUV": 1
+      },
+      {},
+      {}
+    ],
+    "activeLayers": 2,
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "vegetation_palm_trunk",
+    "materialTag0": "beamng",
+    "materialTag1": "vegetation",
+    "materialTag2": "Natural",
+    "name": "mage_fix_vegetation_palm_trunk",
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_wood_rough": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_ao.data.png",
+        "baseColorFactor": [
+          0.894329011,
+          0.894329011,
+          0.894329011,
+          1
+        ],
+        "baseColorMap": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_b.color.png",
+        "detailMap": "/assets/materials/trim/concrete/tunnel/t_tunnel_detail_b.data.png",
+        "detailNormalMapStrength": 5,
+        "detailScale": [
+          0.0149999997,
+          0.100000001
+        ],
+        "normalMap": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_nm.normal.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_r.data.png",
+        "vertColor": true
+      },
+      {
+        "ambientOcclusionMap": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_ao.data.png",
+        "baseColorMap": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_b.color.png",
+        "detailNormalMap": "/assets/materials/tileable/wood/m_wood_oak_raw_01/t_wood_oak_raw_01_nm.normal.png",
+        "detailNormalMapStrength": 15,
+        "detailScale": [
+          8,
+          2
+        ],
+        "normalMap": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_nm.normal.png",
+        "opacityFactor": 0.5,
+        "roughnessMap": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_r.data.png"
+      },
+      {},
+      {}
+    ],
+    "activeLayers": 2,
+    "alphaRef": 0,
+    "annotation": "POLE",
+    "class": "Material",
+    "groundType": "WOOD",
+    "mapTo": "wood_rough",
+    "materialTag0": "beamng",
+    "materialTag1": "building",
+    "name": "mage_fix_wood_rough",
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_metal_plates": {
+    "Stages": [
+      {
+        "ambientOcclusionMap": "/assets/materials/tileable/metal/metal_plates/t_metal_plates_ao.data.png",
+        "baseColorMap": "/assets/materials/tileable/metal/metal_plates/t_metal_plates_b.color.png",
+        "metallicFactor": 0.800000012,
+        "metallicMap": "/assets/materials/tileable/metal/metal_plates/t_metal_plates_m.data.png",
+        "normalMap": "/assets/materials/tileable/metal/metal_plates/t_metal_plates_nm.normal.png",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tileable/metal/metal_plates/t_metal_plates_r.data.png",
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 64,
+    "alphaTest": true,
+    "annotation": "BUILDINGS",
+    "class": "Material",
+    "doubleSided": true,
+    "dynamicCubemap": true,
+    "groundType": "METAL",
+    "invertBackFaceNormals": true,
+    "mapTo": "metal_plates",
+    "materialTag0": "beamng",
+    "materialTag1": "vehicle",
+    "name": "mage_fix_metal_plates",
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "mage_fix_power_cables": {
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/trim/plastic/power_cables/t_power_cables_b.color.png",
+        "opacityMap": "/assets/materials/trim/plastic/power_cables/t_power_cables_o.data.png",
+        "pixelSpecular": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "alphaRef": 0,
+    "annotation": "OBSTACLES",
+    "castShadows": false,
+    "class": "Material",
+    "doubleSided": true,
+    "invertBackFaceNormals": true,
+    "mapTo": "power_cables",
+    "materialTag0": "beamng",
+    "materialTag1": "building",
+    "name": "mage_fix_power_cables",
+    "translucent": true,
+    "translucentRecvShadows": true,
+    "version": 1.5
+  }
+}

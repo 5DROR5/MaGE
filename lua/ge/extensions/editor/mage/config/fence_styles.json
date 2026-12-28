@@ -1,0 +1,22 @@
+{
+  "styles": [
+    {"key": "rails", "name": "rails", "h": 1.0, "gap": 2.0, "post": 0.06, "pf": {"form": "square"},
+     "lines": [{"pts": [[0, 1.0], [1, 1.0]], "r": 0.03}, {"pts": [[0, 0.5], [1, 0.5]], "r": 0.03}]},
+    {"key": "bars", "name": "thin bars", "h": 1.0, "gap": 1.5, "post": 0.06, "pf": {"form": "square"},
+     "lines": [{"pts": [[0, 1.0], [1, 1.0]], "r": 0.03}, {"pts": [[0, 0.1], [1, 0.1]], "r": 0.03},
+               {"pts": [[0.1, 0.1], [0.1, 1.0]], "r": 0.03, "sec": {"form": "square"}}, {"pts": [[0.2, 0.1], [0.2, 1.0]], "r": 0.03, "sec": {"form": "square"}},
+               {"pts": [[0.3, 0.1], [0.3, 1.0]], "r": 0.03, "sec": {"form": "square"}}, {"pts": [[0.4, 0.1], [0.4, 1.0]], "r": 0.03, "sec": {"form": "square"}},
+               {"pts": [[0.5, 0.1], [0.5, 1.0]], "r": 0.03, "sec": {"form": "square"}}, {"pts": [[0.6, 0.1], [0.6, 1.0]], "r": 0.03, "sec": {"form": "square"}},
+               {"pts": [[0.7, 0.1], [0.7, 1.0]], "r": 0.03, "sec": {"form": "square"}}, {"pts": [[0.8, 0.1], [0.8, 1.0]], "r": 0.03, "sec": {"form": "square"}},
+               {"pts": [[0.9, 0.1], [0.9, 1.0]], "r": 0.03, "sec": {"form": "square"}}]},
+    {"key": "planks", "name": "wooden planks", "h": 1.2, "gap": 2.0, "post": 0.1, "pf": {"form": "square"}, "tex": {"rail": "@mage_wood"},
+     "lines": [{"pts": [[0, 1.05], [1, 1.05]], "r": 0.05, "sec": {"form": "rect", "depth": 0.06}},
+               {"pts": [[0, 0.65], [1, 0.65]], "r": 0.05, "sec": {"form": "rect", "depth": 0.06}},
+               {"pts": [[0, 0.25], [1, 0.25]], "r": 0.05, "sec": {"form": "rect", "depth": 0.06}}]},
+    {"key": "cross", "name": "cross", "h": 1.0, "gap": 2.5, "post": 0.1, "pf": {"form": "square"}, "tex": {"rail": "@mage_wood"},
+     "lines": [{"pts": [[0, 0.95], [1, 0.95]], "r": 0.04, "sec": {"form": "square"}}, {"pts": [[0, 0.15], [1, 0.15]], "r": 0.04, "sec": {"form": "square"}},
+               {"pts": [[0, 0.15], [1, 0.95]], "r": 0.03, "sec": {"form": "square"}}, {"pts": [[0, 0.95], [1, 0.15]], "r": 0.03, "sec": {"form": "square"}}]},
+    {"key": "arch", "name": "arch", "h": 1.1, "gap": 2.0, "post": 0.06, "pf": {"form": "round"},
+     "lines": [{"pts": [[0, 0.95], [0.5, 1.2], [1, 0.95]], "r": 0.03}, {"pts": [[0, 0.15], [1, 0.15]], "r": 0.03}]}
+  ]
+}

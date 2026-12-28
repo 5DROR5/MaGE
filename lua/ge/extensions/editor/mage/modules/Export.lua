@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - DAE file writer
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -13,8 +13,9 @@ local P     = require("editor/mage/modules/Preview")
 local O     = require("editor/mage/modules/Overlap")
 local MD    = require("editor/mage/core/Modules")
 local Store = require("editor/mage/modules/Store")
+local Gr    = require("editor/mage/core/Ground")
 local tr    = C.tr
-local mr = G.mr
+local mr    = G.mr
 
 -- =============================================================================
 -- DAE
@@ -30,14 +31,17 @@ mr.trashDir       = "trash/"
 mr.partFiles      = {}
 mr.sumsFile       = "sums.json"
 mr.twinPrefix     = "mage_t"
+mr.dropTol        = 0.02
 mr.twinRoom       = 0.05
 mr.twinTol        = 0.005
 mr.flushEvery     = math.huge
+mr.gcRoom         = 1048576
+mr.gcSmall        = 65536
 mr.progressSteps  = 1000
 mr.shares         = {0.69, 0.07, 0.24}
 
 mr.indexFile    = "mage_index.json"
-mr.indexVersion = 7
+mr.indexVersion = 27
 
 function mr.buildingCell(key)
     return "b" .. mr.daeName(key)
@@ -47,8 +51,28 @@ function mr.chainCell(key)
     return "c" .. mr.daeName(key)
 end
 
-function mr.readIndex(levelPath)
-    local idx = C.readJson(levelPath .. mr.daeDir .. mr.indexFile)
+function mr.structCell(key)
+    return "s" .. mr.daeName(key)
+end
+
+function mr.wallCell(key)
+    return "w" .. mr.daeName(key)
+end
+
+mr.indexHeld = {}
+
+function mr.readIndex(levelPath, fresh)
+    local path = levelPath .. mr.daeDir .. mr.indexFile
+    local st   = FS:stat(path)
+    local key  = path .. "|" .. C.fileRev .. "|" .. tostring(st and st.modtime)
+    if not fresh and mr.indexHeld.key == key then return mr.indexHeld.idx end
+    local idx = mr.readIndexFile(path)
+    if not fresh then mr.indexHeld = {key = key, idx = idx} end
+    return idx
+end
+
+function mr.readIndexFile(path)
+    local idx = C.readJson(path)
     if not idx or type(idx.units) ~= "table" then return nil end
     local units = {}
     for key, u in pairs(idx.units) do
@@ -92,8 +116,6 @@ function mr.daeName(s)
     return (tostring(s):gsub("[^%w_%-]", "_"))
 end
 
-local nums = {map = {}, n = 0}
-
 local function key2(arr, map, a, b)
     local m = map[a]
     if not m then
@@ -129,16 +151,7 @@ local function key3(arr, map, a, b, c)
     return i
 end
 
-function mr.num(v)
-    local hit = v == v and nums.map[v]
-    if hit then return hit end
-    local t = string.format("%.4f", v):gsub("0+$", ""):gsub("%.$", "")
-    if t == "" or t == "-" or t == "-0" then t = "0" end
-    if v ~= v then return t end
-    if nums.n >= 200000 then nums.map, nums.n = {}, 0 end
-    nums.map[v], nums.n = t, nums.n + 1
-    return t
-end
+mr.num = C.sigNum
 
 mr.shareTol = 0.002
 
@@ -222,8 +235,8 @@ function mr.daeCollect(meshes, origin, keep, second, norm)
         local function coord2(c)
             local z = um2[c.u]
             if not z then
-                local t  = tex2[c.u + 1]
-                z        = key2(uvs2, u2Idx, mr.num(t.u), mr.num(1.0 - t.v))
+                local t = tex2[c.u + 1]
+                z       = key2(uvs2, u2Idx, mr.num(t.u), mr.num(1.0 - t.v))
                 um2[c.u] = z
             end
             return z
@@ -241,9 +254,9 @@ function mr.daeCollect(meshes, origin, keep, second, norm)
             if p1 == p2 or p2 == p3 or p1 == p3 or math.sqrt(qx * qx + qy * qy + qz * qz) < 1e-10 then
                 dropped = dropped + 1
             else
-                local sn                           = nrms[c1.n + 1]
-                local b                            = 3 * n
-                n                                  = n + 1
+                local sn = nrms[c1.n + 1]
+                local b  = 3 * n
+                n        = n + 1
                 tp[b + 1], tp[b + 2], tp[b + 3]    = p1, p2, p3
                 tu[b + 1], tu[b + 2], tu[b + 3]    = u1, u2, u3
                 tu2[b + 1], tu2[b + 2], tu2[b + 3] = s1, s2, s3
@@ -251,9 +264,9 @@ function mr.daeCollect(meshes, origin, keep, second, norm)
                 tag[n], tmat[n], tcol[n]           = mr.daeTag(sn.z), mat, col
                 if keep then
                     for j, c in ipairs({c1, c2, c3}) do
-                        local q                         = nrms[c.n + 1]
-                        local w                         = vec3(q.x, q.y, q.z)
-                        w                               = (w:length() > 1e-12) and w:normalized() or vec3(qx, qy, qz):normalized()
+                        local q = nrms[c.n + 1]
+                        local w = vec3(q.x, q.y, q.z)
+                        w       = (w:length() > 1e-12) and w:normalized() or vec3(qx, qy, qz):normalized()
                         cx[b + j], cy[b + j], cz[b + j] = w.x, w.y, w.z
                     end
                 end
@@ -488,15 +501,27 @@ function mr.buildDae(entries, origin, lod)
             local n0   = (seen[base] or 0) + 1
             seen[base] = n0
             if n0 > 1 then base = base .. "_" .. string.char(96 + n0) end
-            base       = base .. "_M"
-            local gid  = base .. tail
-            local used = {}
+            base                    = base .. "_M"
+            local gid               = base .. tail
+            local used              = {}
+            local shown, col, looks = {}, {}, false
+            for _, sm in ipairs(b.meshes) do
+                if sm.kind == "collision" then col[#col + 1] = sm elseif not sm.spot then shown[#shown + 1] = sm end
+                if sm.look and not sm.spot then looks = true end
+            end
+            if looks and not b.noCol then
+                local solid = {}
+                for _, sm in ipairs(shown) do if not sm.look then solid[#solid + 1] = sm end end
+                for _, sm in ipairs(col) do solid[#solid + 1] = sm end
+                col = solid
+            end
             local n, drop, dz
+            local at = origin
             if lod then
                 dz          = mr.lowOf(b.meshes) - origin.z
-                local at    = {x = origin.x, y = origin.y, z = origin.z + dz}
+                at          = {x = origin.x, y = origin.y, z = origin.z + dz}
                 local probe = {}
-                n, drop     = mr.daeGeometry("@", b.meshes, probe, used, at, b.keepNormals, second, true)
+                n, drop     = mr.daeGeometry("@", shown, probe, used, at, b.keepNormals, second, true)
                 local hit   = nil
                 for _, e in ipairs(n > 0 and shared or {}) do
                     if not hit and mr.sameGeo(e.text, probe[1], mr.shareTol) then hit = e.gid end
@@ -508,15 +533,21 @@ function mr.buildDae(entries, origin, lod)
                     geos[#geos + 1]     = (probe[1]:gsub("@", gid))
                 end
             else
-                n, drop = mr.daeGeometry(gid, b.meshes, geos, used, origin, b.keepNormals, second)
+                n, drop = mr.daeGeometry(gid, shown, geos, used, origin, b.keepNormals, second)
             end
             dropped = dropped + (drop or 0)
             if n > 0 then
                 local mats        = matsOf(used)
                 nodes[#nodes + 1] = mr.daeNode(size and (base .. "_L" .. size) or base, gid, mats, dz)
-                if tail == "" then nodes[#nodes + 1] = mr.daeNode("Colmesh_" .. base .. "-1", gid, mats, dz) end
+                if tail == "" and not b.noCol and not looks then nodes[#nodes + 1] = mr.daeNode("Colmesh_" .. base .. "-1", gid, mats, dz) end
                 n3 = n3 + 1
                 if tail == "" then objects, tris = objects + 1, tris + n end
+            end
+            if tail == "" and #col > 0 then
+                local cused = {}
+                if mr.daeGeometry(gid .. "_C", col, geos, cused, at, b.keepNormals, second) > 0 then
+                    nodes[#nodes + 1] = mr.daeNode("Colmesh_" .. base .. "_C-1", gid .. "_C", matsOf(cused), dz)
+                end
             end
         end
         return n3
@@ -559,6 +590,33 @@ function mr.buildDae(entries, origin, lod)
     return xml, objects, tris, dropped
 end
 
+mr.groups   = {root = "MaGE", buildings = "MaGE_buildings", sidewalks = "MaGE_sidewalks", meshes = "MaGE_meshes", objects = "MaGE_objects", ai = "MaGE_ai"}
+mr.cellKind = {}
+
+function mr.group(kind)
+    local function get(name, parent)
+        local g = scenetree.findObject(name)
+        if g then return g end
+        g = createObject("SimGroup")
+        g:registerObject(name)
+        g.canSave = true
+        parent:addObject(g)
+        return g
+    end
+    local root = get(mr.groups.root, scenetree.MissionGroup)
+    return kind and get(mr.groups[kind], root) or root
+end
+
+function mr.kindOf(name)
+    if name:startswith("mageObj_") then return "objects" end
+    if not name:startswith(mr.daePrefix) then return nil end
+    local sub  = name:sub(#mr.daePrefix + 1)
+    local cell = sub:match("^(.-)_p[%w]+$") or sub
+    if mr.isBuilding(cell) then return "buildings" end
+    if cell:sub(1, 1) == "c" or cell:sub(1, 1) == "s" or cell:sub(1, 1) == "w" then return "meshes" end
+    return mr.cellKind[cell] or "sidewalks"
+end
+
 function mr.placeStatic(file, name, pos)
     local obj = scenetree.findObject(name)
     if obj and obj:getClassName() ~= "TSStatic" then
@@ -567,8 +625,18 @@ function mr.placeStatic(file, name, pos)
     end
     C.collide()
     if obj then
+        local was = obj:getField('shapeName', 0)
         obj:setField('shapeName', 0, file)
-        obj:setPosition(pos)
+        if name:startswith(mr.daePrefix .. "s") then
+            local m = MatrixF(true)
+            m:setPosition(pos)
+            obj:setTransform(m)
+        else
+            obj:setPosition(pos)
+        end
+        local lk = tostring(obj:getField("locked", 0))
+        if lk == "true" or lk == "1" then editor.setFieldValue(obj:getID(), "locked", "false") end
+        if was ~= file then obj:postApply() end
         return false
     end
     obj = createObject('TSStatic')
@@ -579,7 +647,7 @@ function mr.placeStatic(file, name, pos)
     obj:setField('decalType', 0, 'Collision Mesh')
     obj.canSave = true
     obj:registerObject(name)
-    scenetree.MissionGroup:addObject(obj)
+    mr.group(mr.kindOf(name)):addObject(obj)
     return true
 end
 
@@ -658,7 +726,7 @@ function mr.partFile(inst, dir)
     local xml  = mr.buildDae({{road = {persistentId = stem}, meshes = inst.model.meshes, keepNormals = true, secondUv = second}}, vec3(0, 0, 0), mr.partLod)
     local sums = mr.sumsOf(dir)
     local sum  = hashStringSHA256(unstamped(xml))
-    if not (sums.map[file] == sum and ((mr.held and mr.held.map[file]) or FS:fileExists(file))) then
+    if not (sums.map[file] == sum and ((mr.held and mr.held.map[file]) or C.exists(file))) then
         if not mr.writeChecked(file, xml) then return nil end
         sums.map[file], sums.dirty = sum, true
     end
@@ -685,80 +753,384 @@ local function norm(path)
     return C.lead(path):lower()
 end
 
-local function shapesIn(obj, used, seen, read)
+mr.roadMats = {DecalRoad = {"material"}, MeshRoad = {"topMaterial", "bottomMaterial", "sideMaterial"}}
+
+local function shapesIn(obj, used, seen, read, mats)
     obj = obj and Sim.upcast(obj)
     if not obj or seen[obj:getID()] then return end
     seen[obj:getID()] = true
     local cls = obj:getClassName()
     if cls == "TSStatic" then
-        used[norm(obj:getField("shapeName", 0))] = true
+        local file = obj:getField("shapeName", 0)
+        used[norm(file)] = C.lead(file)
     elseif cls == "Prefab" then
         local file = obj:getField("filename", 0)
         if file and file ~= "" and not read[norm(file)] then
             read[norm(file)] = true
-            for sh in (readFile(C.lead(file)) or ""):gmatch('"shapeName"%s*:%s*"([^"]+)"') do used[norm(sh)] = true end
+            local text       = readFile(C.lead(file)) or ""
+            for sh in text:gmatch('"shapeName"%s*:%s*"([^"]+)"') do used[norm(sh)] = C.lead(sh) end
+            for m in text:gmatch('[mM]aterial"%s*:%s*"([^"]+)"') do mats.hit(m) end
         end
+    elseif cls == "DecalRoad" or cls == "MeshRoad" then
+        for _, k in ipairs(mr.roadMats[cls]) do mats.hit(tostring(obj:getField(k, 0) or "")) end
     elseif cls == "SimGroup" or cls == "SimSet" then
-        for i = 0, obj:getCount() - 1 do shapesIn(obj:getObject(i), used, seen, read) end
+        for i = 0, obj:getCount() - 1 do shapesIn(obj:getObject(i), used, seen, read, mats) end
     end
+end
+
+function mr.historyRefs(used, mats)
+    local seen = {}
+    local function walk(v)
+        if type(v) == "string" then
+            if v:find("art/shapes/mage/", 1, true) then used[norm(v)] = true end
+            mats.hit(v)
+        elseif type(v) == "table" and not seen[v] then
+            seen[v] = true
+            for k, x in pairs(v) do
+                walk(k)
+                walk(x)
+            end
+        end
+    end
+    local h = editor.history
+    for _, stack in ipairs({h and h.undoStack or {}, h and h.redoStack or {}}) do
+        for _, t in ipairs(stack) do walk(t.actions) end
+    end
+end
+
+local function eachPicture(def, dir, fn)
+    for _, v in pairs(def) do
+        if type(v) == "string" then
+            local e = v:match("%.(%w+)$")
+            if e and C.images[e:lower()] then fn(C.lead(v:find("/", 1, true) and v or (dir .. v))) end
+        elseif type(v) == "table" then
+            eachPicture(v, dir, fn)
+        end
+    end
+end
+
+function mr.textureRefs(levelPath)
+    local refs = {}
+    local function add(f) refs[norm(f)] = true end
+    for _, f in ipairs(FS:findFiles(levelPath, "*.materials.json", -1, true, false) or {}) do
+        eachPicture(C.readJson(C.lead(f)) or {}, C.lead(f):match("^(.*/)"), add)
+    end
+    for _, q in pairs(C.heldMaterials() or {}) do
+        for _, e in ipairs(q.list) do eachPicture(e.def, levelPath .. mr.daeDir, add) end
+    end
+    return refs
+end
+
+mr.matFiles = {"mage_models.materials.json", "mage_bat.materials.json"}
+mr.binDir   = "/temp/mage/sweep/"
+
+function mr.matBin(levelPath)
+    if not (mr.bin and mr.bin.level == levelPath) then
+        mr.bin = {level = levelPath, mats = {}, pics = {}, n = 0}
+        for _, f in ipairs(FS:findFiles(mr.binDir, "*.*", 0, true, false) or {}) do FS:removeFile(C.lead(f)) end
+    end
+    return mr.bin
+end
+
+function mr.matScan(levelPath)
+    local want, hits, files = {}, {}, {}
+    local function add(name, def)
+        want[name:lower()] = true
+        if type(def.mapTo) == "string" then want[def.mapTo:lower()] = true end
+    end
+    for _, f in ipairs(mr.matFiles) do
+        files[f] = C.readJson(levelPath .. mr.daeDir .. f) or {}
+        for name, def in pairs(files[f]) do
+            if type(def) == "table" then add(name, def) end
+        end
+    end
+    for name, e in pairs(mr.matBin(levelPath).mats) do add(name, e.def) end
+    local function one(v)
+        local k = v:lower()
+        if want[k] then hits[k] = true end
+    end
+    local done = {}
+    local function hit(v)
+        if done[v] then return end
+        done[v] = true
+        for part in v:gmatch('[^@;|"\\,]+') do
+            if #part < 200 then one(part) end
+        end
+    end
+    return {files = files, hits = hits, hit = hit, has = function(v) return want[v:lower()] == true end}
+end
+
+mr.daeSeen = {}
+
+function mr.daeMats(path, hit)
+    local st   = FS:stat(path)
+    local at   = tostring(st and st.modtime) .. "|" .. tostring(st and st.filesize)
+    local seen = mr.daeSeen[path]
+    if not (seen and seen.at == at) then
+        local f = io.open(path, "r")
+        if not f then return false end
+        local head, more = "", f:read(65536)
+        while more do
+            head = head .. more
+            more = not head:find("</library_materials>", 1, true) and f:read(65536) or nil
+        end
+        f:close()
+        seen = {at = at, names = {}}
+        for tag in head:gmatch("<material [^>]+>") do
+            for v in tag:gmatch('="([^"]*)"') do seen.names[#seen.names + 1] = (v:gsub("%-material$", "")) end
+        end
+        mr.daeSeen[path] = seen
+    end
+    for _, name in ipairs(seen.names) do hit(name) end
+    return true
+end
+
+function mr.sweepMats(levelPath, used, mats)
+    local dir, held, paths = levelPath .. mr.daeDir, C.heldMaterials() or {}, {}
+    local function walk(v)
+        if type(v) == "string" then
+            mats.hit(v)
+        elseif type(v) == "table" then
+            for _, x in pairs(v) do walk(x) end
+        end
+    end
+    for _, f in ipairs(C.files(dir, "*.dae", -1)) do paths[norm(f)] = C.lead(f) end
+    for f, full in pairs(used) do
+        if full ~= true and not paths[f] and f:find("mage/", 1, true) and f:sub(-4) == ".dae" and C.exists(full) then paths[f] = full end
+    end
+    local lost = {}
+    local function named(v)
+        mats.hit(v)
+        if v:find("^mage_") and not mats.has(v) then lost[v] = true end
+    end
+    for _, f in pairs(paths) do
+        if not mr.daeMats(f, named) then return end
+    end
+    for _, id in ipairs(Store.list()) do
+        local u = Store.unit(id)
+        walk(u.dyn)
+        walk(u.fields)
+    end
+    walk(require("editor/mage/modules/Shapes").mapList())
+    for _, q in pairs(held) do
+        for name in pairs(q.seen) do mats.hit(name) end
+    end
+    local bin, dirty = mr.matBin(levelPath), {}
+    local function idle(name, def)
+        return type(def) == "table" and not mats.hits[name:lower()] and not (type(def.mapTo) == "string" and mats.hits[def.mapTo:lower()])
+    end
+    local any = false
+    for _, cur in pairs(mats.files) do
+        for name, def in pairs(cur) do any = any or idle(name, def) end
+    end
+    if any then
+        local own = norm(levelPath)
+        for f, full in pairs(used) do
+            if full ~= true and not paths[f] and f:sub(1, #own) == own and f:sub(-4) == ".dae" and C.exists(full) then mr.daeMats(full, mats.hit) end
+        end
+    end
+    for file, cur in pairs(mats.files) do
+        for name, def in pairs(cur) do
+            if idle(name, def) then bin.mats[name], cur[name], dirty[file] = {file = file, def = def}, nil, true end
+        end
+    end
+    for name, e in pairs(bin.mats) do
+        local cur = mats.files[e.file]
+        local q   = held[dir .. e.file]
+        if mats.hits[name:lower()] or (type(e.def.mapTo) == "string" and mats.hits[e.def.mapTo:lower()]) then
+            if cur[name] == nil and not (q and q.seen[name]) then
+                cur[name], dirty[e.file] = e.def, true
+                eachPicture(e.def, dir, function(f)
+                    local from = bin.pics[norm(f)]
+                    if from and not C.exists(f) then C.copyFile(from, f) end
+                end)
+            end
+            bin.mats[name] = nil
+        end
+    end
+    for file in pairs(dirty) do C.writeJson(dir .. file, mats.files[file]) end
+    for name in pairs(lost) do
+        if name:find("^mage_tint_") or MD.ownMat(name) then
+            P.needMat(name, true)
+        else
+            require("editor/mage/modules/BuildingArchitect").keep(name)
+        end
+    end
+end
+
+function mr.binPicture(levelPath, path)
+    local bin = mr.matBin(levelPath)
+    bin.n     = bin.n + 1
+    local to  = mr.binDir .. bin.n .. "." .. path:match("%.(%w+)$")
+    if C.copyFile(path, to) then bin.pics[norm(path)] = to end
+end
+
+function mr.dropNameless(levelPath, used)
+    local dir, n = norm(levelPath .. mr.daeDir), 0
+    for _, nm in ipairs(scenetree.findClassObjects("TSStatic") or {}) do
+        local o    = scenetree.findObject(nm)
+        local file = o and norm(o:getField("shapeName", 0))
+        local cell = file and not nm:startswith(mr.daePrefix) and file:startswith(dir) and file:sub(#dir + 1):match("^mage_([^/]-)%.r%d+%.dae$")
+        local at   = nil
+        if cell then
+            local x, y = (cell:match("_p(m?%d+_m?%d+)$") or cell):match("^(m?%d+)_(m?%d+)$")
+            local twin = scenetree.findObject(mr.daePrefix .. cell)
+            at         = twin and twin:getPosition()
+            local kids = twin and twin:getClassName() ~= "TSStatic"
+            if kids then at = nil elseif x then at = vec3((tonumber((x:gsub("m", "-"))) + 0.5) * mr.daeCell, (tonumber((y:gsub("m", "-"))) + 0.5) * mr.daeCell, o:getPosition().z) end
+        end
+        if at and (o:getPosition() - at):length() < 0.01 then
+            o:delete()
+            C.collide()
+            n = n + 1
+        elseif file then
+            used[file] = true
+        end
+    end
+    return n
+end
+
+function mr.partGone(kids, seen)
+    for _, id in ipairs(kids) do
+        local k    = scenetree.findObjectById(id)
+        local file = k:getClassName() == "TSStatic" and k:getField("shapeName", 0)
+        if file then
+            if seen[file] == nil then seen[file] = C.exists(file) end
+            if not seen[file] then return true end
+        end
+    end
+    return false
+end
+
+function mr.fromTrash(dir, used)
+    for _, f in ipairs(C.files(dir .. mr.trashDir, "*.dae", 0)) do
+        local from = C.lead(f)
+        local back = dir .. from:match("([^/]+)$")
+        local data = used[norm(back)] and readFile(from)
+        if data and mr.writeChecked(back, data) then C.removeFile(from) end
+    end
+end
+
+function mr.sweepLight(levelPath)
+    local dir  = levelPath .. mr.daeDir
+    local used = {}
+    local lost = mr.dropNameless(levelPath, used)
+    local root = Sim.findObject("MissionGroup")
+    if root and #C.files(dir .. mr.trashDir, "*.dae", 0) > 0 then
+        shapesIn(root, used, {}, {}, {hit = function() end})
+        mr.fromTrash(dir, used)
+    end
+    return lost
 end
 
 function mr.sweepFiles(levelPath)
     local dir        = levelPath .. mr.daeDir
     local used, read = {}, {}
     local root       = Sim.findObject("MissionGroup")
-    if not root then return 0 end
-    shapesIn(root, used, {}, read)
-    for _, nm in ipairs(scenetree.findClassObjects("TSStatic") or {}) do
-        local o = scenetree.findObject(nm)
-        if o then used[norm(o:getField("shapeName", 0))] = true end
-    end
+    if not root then return 0, 0 end
+    local lost = mr.dropNameless(levelPath, used)
+    local mats = mr.matScan(levelPath)
+    if lost > 0 then editor.setDirty() end
+    shapesIn(root, used, {}, read, mats)
     local gone = 0
-    for _, f in ipairs(FS:findFiles(dir, "mage_*.prefab.json", 0, true, false) or {}) do
+    for _, f in ipairs(C.files(dir, "mage_*.prefab.json", 0)) do
         if not read[norm(f)] and C.removeFile(C.lead(f)) then gone = gone + 1 end
     end
-    for _, f in ipairs(FS:findFiles(dir, "*.prefab.json", 0, true, false) or {}) do
+    for _, f in ipairs(C.files(dir, "*.prefab.json", 0)) do
         if not read[norm(tostring(f))] then
             for sh in (readFile(tostring(f)) or ""):gmatch('"shapeName"%s*:%s*"([^"]+)"') do used[norm(sh)] = true end
         end
     end
-    for _, f in ipairs(FS:findFiles(dir, "mage_*.dae", 0, true, false) or {}) do
+    for _, f in ipairs(C.files(dir, "mage_*.dae", 0)) do
         if not used[norm(f)] and C.removeFile(C.lead(f)) then gone = gone + 1 end
     end
     local function move(from, to)
         local data = readFile(from)
         return data ~= nil and mr.writeChecked(to, data) and C.removeFile(from)
     end
-    for _, f in ipairs(FS:findFiles(dir .. mr.trashDir, "*.dae", 0, true, false) or {}) do
-        local back = dir .. C.lead(f):match("([^/]+)$")
-        if used[norm(back)] then move(C.lead(f), back) end
-    end
-    for _, f in ipairs(FS:findFiles(dir .. mr.partDir, "*.dae", 0, true, false) or {}) do
+    mr.fromTrash(dir, used)
+    for _, f in ipairs(C.files(dir .. mr.partDir, "*.dae", 0)) do
         if not used[norm(f)] and C.removeFile(C.lead(f)) then gone = gone + 1 end
     end
-    for _, f in ipairs(FS:findFiles(dir .. mr.partDir, mr.twinPrefix .. "*.json", 0, true, false) or {}) do
-        if not used[norm(C.lead(f):gsub("%.json$", ".dae"))] then C.removeFile(C.lead(f)) end
+    for _, f in ipairs(C.files(dir .. mr.partDir, mr.twinPrefix .. "*.json", 0)) do
+        local rec = C.readJson(C.lead(f))
+        if not (rec and type(rec.shell) == "string" and used[norm(rec.shell)]) then C.removeFile(C.lead(f)) end
     end
     for _, pattern in ipairs({"mageBAT_*.dae", "mageRA_*.dae"}) do
-        for _, f in ipairs(FS:findFiles(dir, pattern, 0, true, false) or {}) do
+        for _, f in ipairs(C.files(dir, pattern, 0)) do
             if not used[norm(f)] and move(C.lead(f), dir .. mr.trashDir .. C.lead(f):match("([^/]+)$")) then gone = gone + 1 end
         end
     end
+    local S = require("editor/mage/modules/Shapes")
+    for _, o in ipairs(S.mapList()) do
+        local f = S.fileOf(o)
+        if f then used[norm(f)] = true end
+    end
+    mr.historyRefs(used, mats)
+    for _, sub in ipairs({require("editor/mage/modules/Street").wireDir, S.dirName}) do
+        for _, f in ipairs(C.files(levelPath .. sub, "*.dae", 0)) do
+            if not used[norm(f)] and C.removeFile(C.lead(f)) then gone = gone + 1 end
+        end
+    end
+    mr.sweepMats(levelPath, used, mats)
+    local refs, tex = mr.textureRefs(levelPath), false
+    for _, sub in ipairs({mr.daeDir .. P.texDir, S.dirName}) do
+        for _, f in ipairs(C.files(levelPath .. sub, "*.*", -1)) do
+            local e = C.lead(f):match("%.(%w+)$")
+            if e and C.images[e:lower()] and not refs[norm(f)] then
+                mr.binPicture(levelPath, C.lead(f))
+                if C.removeFile(C.lead(f)) then gone, tex = gone + 1, true end
+            end
+        end
+    end
+    if tex then P.forgetCopies() end
     if gone > 0 then
         mr.partFiles = {}
         local sums   = mr.sumsOf(dir)
         for f in pairs(sums.map) do
-            if not FS:fileExists(f) then sums.map[f], sums.dirty = nil, true end
+            if not C.exists(f) then sums.map[f], sums.dirty = nil, true end
         end
         mr.saveSums()
     end
-    return gone
+    return gone, lost
+end
+
+function mr.keepAll(levelPath)
+    local h    = editor.history
+    local held = {}
+    for _, stack in ipairs({h.undoStack, h.redoStack}) do
+        for _, t in ipairs(stack) do held[t] = true end
+    end
+    mr.swept = {level = levelPath, held = held, objs = #(scenetree.findClassObjects("TSStatic") or {}) + #(scenetree.findClassObjects("Prefab") or {})}
+end
+
+function mr.sweepOwed()
+    local levelPath = editor.getLevelPath()
+    if mr.owed ~= levelPath then return false end
+    mr.sweepFiles(levelPath)
+    mr.owed = nil
+    mr.keepAll(levelPath)
+    return true
+end
+
+function mr.keptAll(levelPath)
+    local s = mr.swept
+    if not s or s.level ~= levelPath then return false end
+    if s.objs ~= #(scenetree.findClassObjects("TSStatic") or {}) + #(scenetree.findClassObjects("Prefab") or {}) then return false end
+    local h, now = editor.history, {}
+    for _, stack in ipairs({h.undoStack, h.redoStack}) do
+        for _, t in ipairs(stack) do now[t] = true end
+    end
+    for t in pairs(s.held) do
+        if not now[t] then return false end
+    end
+    return true
 end
 
 local function emptyTrash()
     local levelPath = editor.getLevelPath()
     if levelPath == "" then return end
-    for _, f in ipairs(FS:findFiles(levelPath .. mr.daeDir .. mr.trashDir, "*.dae", 0, true, false) or {}) do C.removeFile(C.lead(f)) end
+    for _, f in ipairs(C.files(levelPath .. mr.daeDir .. mr.trashDir, "*.dae", 0)) do C.removeFile(C.lead(f)) end
 end
 
 function mr.partCollision(path)
@@ -781,12 +1153,69 @@ function mr.kid(file, mtx, scale, collision)
     return {file = file, mtx = mtx, scale = scale, collision = collision or 'Collision Mesh'}
 end
 
-function mr.placeGroup(file, name, kids)
+mr.fronts = {}
+
+function mr.isDoor(path)
+    return path ~= nil and (path:find("/doors/", 1, true) or path:find("_DR_", 1, true)) ~= nil
+end
+
+function mr.frontOf(parts)
+    for _, inst in ipairs(parts or {}) do
+        local pose = mr.isDoor(inst.path) and mr.poseOf(inst)
+        if pose and pose.dir:length() > 1e-6 then return pose.dir:normalized() end
+    end
+    return nil
+end
+
+function mr.frontBy(units)
+    local road
+    for _, u in ipairs(units or {}) do
+        if not road and u.road.ground and u.road.outline then road = u.road end
+    end
+    if not road then return nil end
+    local nodes, area = {}, 0.0
+    for i, k in pairs(road.outlineCorner or {}) do nodes[#nodes + 1] = {k = k, p = road.outline[i]} end
+    if #nodes < 3 then return nil end
+    table.sort(nodes, function(a, b) return a.k < b.k end)
+    for j, e in ipairs(nodes) do
+        local q = nodes[j % #nodes + 1].p
+        area    = area + e.p.x * q.y - q.x * e.p.y
+    end
+    local side = (area < 0) and -1.0 or 1.0
+    local function inward(j)
+        local a, b = nodes[j].p, nodes[j % #nodes + 1].p
+        local d    = vec3(b.x - a.x, b.y - a.y, 0)
+        local l    = d:length()
+        return l > 1e-6 and vec3(-d.y / l * side, d.x / l * side, 0) or nil, l
+    end
+    for _, row in ipairs(road.windows and road.windows.floors or {}) do
+        if row.at and not row.park and type(row.edge) == "number" then
+            local j = #nodes
+            for i, e in ipairs(nodes) do
+                if e.k <= row.edge then j = i end
+            end
+            local f = inward(j)
+            if f then return f end
+        end
+    end
+    local best, len = nil, 0.0
+    for j = 1, #nodes do
+        local f, l = inward(j)
+        if f and l > len + 1e-6 then best, len = f, l end
+    end
+    return best
+end
+
+function mr.placeGroup(file, name, kids, front)
     local group = name .. "_parts"
     local lines = {jsonEncode({name = group, class = "SimGroup", groupPosition = "0 0 0"})}
+    local at    = kids[1].mtx:getColumn(3)
+    local turn  = front and mr.matrixOf(vec3(0, 0, 0), front) or nil
+    local R     = turn and {turn:getColumn(0), turn:getColumn(1), turn:getColumn(2)} or nil
+    local function back(v) return R and vec3(v:dot(R[1]), v:dot(R[2]), v:dot(R[3])) or v end
     for k, kid in ipairs(kids) do
-        local p       = kid.mtx:getColumn(3)
-        local a, b, c = kid.mtx:getColumn(0), kid.mtx:getColumn(1), kid.mtx:getColumn(2)
+        local p       = back(kid.mtx:getColumn(3) - at)
+        local a, b, c = back(kid.mtx:getColumn(0)), back(kid.mtx:getColumn(1)), back(kid.mtx:getColumn(2))
         local s       = kid.scale
         local e       = {name = mr.partPrefix .. name:sub(#mr.daePrefix + 1) .. "_" .. k, class = "TSStatic", __parent = group, position = {p.x, p.y, p.z},
                          shapeName = kid.file, isRenderEnabled = false}
@@ -803,32 +1232,61 @@ function mr.placeGroup(file, name, kids)
         local p    = createObject('Prefab')
         p.filename = String(file)
         p.loadMode = 1
-        p:setField('position', '', "0 0 0")
-        p:setField('rotation', '', "0 0 1 0")
+        p:setField('position', '', string.format("%.6f %.6f %.6f", at.x, at.y, at.z))
         p:setField('scale', '', "1 1 1")
+        local m = turn and mr.matrixOf(at, front)
+        if m then p:setTransform(m) else p:setField('rotation', '', "0 0 1 0") end
         p.canSave              = true
         p.canSaveDynamicFields = true
         p.useGlobalTranslation = false
         p:registerObject(name)
         p:load()
+        if m then p:setTransform(m) end
         mg:addObject(p)
         p:setLoadMode(0)
         return true
     end, #kids - 1
 end
 
-function mr.placePrefab(file, shell, name, origin, parts)
+function mr.turnEntries(list, origin, front)
+    local m   = mr.matrixOf(vec3(0, 0, 0), front)
+    local R   = {m:getColumn(0), m:getColumn(1), m:getColumn(2)}
+    local out = {}
+    for i, b in ipairs(list) do
+        local c = {}
+        for k, v in pairs(b) do c[k] = v end
+        c.meshes = {}
+        for j, sm in ipairs(b.meshes) do
+            local t = {}
+            for k, v in pairs(sm) do t[k] = v end
+            t.verts, t.normals = {}, {}
+            for k, q in ipairs(sm.verts) do
+                local d = vec3(q.x - origin.x, q.y - origin.y, q.z - origin.z)
+                t.verts[k] = {x = origin.x + d:dot(R[1]), y = origin.y + d:dot(R[2]), z = origin.z + d:dot(R[3])}
+            end
+            for k, q in ipairs(sm.normals or {}) do
+                local d = vec3(q.x, q.y, q.z)
+                t.normals[k] = {x = d:dot(R[1]), y = d:dot(R[2]), z = d:dot(R[3])}
+            end
+            c.meshes[j] = t
+        end
+        out[i] = c
+    end
+    return out
+end
+
+function mr.placePrefab(file, shell, name, origin, parts, front, turned)
     local dir, placed = file:match("^(.*/)[^/]*$"), {}
     for _, inst in ipairs(parts) do
         local path = mr.partFile(inst, dir)
         if not path then return nil, 0 end
         placed[#placed + 1] = {p = mr.instOf(inst), path = path}
     end
-    local base = MatrixF(true)
+    local base = turned and mr.matrixOf(vec3(origin.x, origin.y, origin.z), front) or MatrixF(true)
     base:setPosition(vec3(origin.x, origin.y, origin.z))
     local kids = {mr.kid(shell, base, vec3(1, 1, 1))}
     for _, e in ipairs(placed) do kids[#kids + 1] = mr.kid(e.path, e.p.mtx, e.p.scale, mr.partCollision(e.path)) end
-    return mr.placeGroup(file, name, kids)
+    return mr.placeGroup(file, name, kids, front)
 end
 
 function mr.stripOf(road)
@@ -840,9 +1298,9 @@ function mr.stripOf(road)
         local l      = math.sqrt(tx * tx + ty * ty)
         local sx, sy = 0.0, 0.0
         if l > 1e-9 then sx, sy = ty / l, -tx / l end
-        local h              = (ws[i] or 0.0) / 2.0
-        right[#right + 1]    = {p.x + sx * h, p.y + sy * h}
-        left[#pts - i + 1]   = {p.x - sx * h, p.y - sy * h}
+        local h = (ws[i] or 0.0) / 2.0
+        right[#right + 1] = {p.x + sx * h, p.y + sy * h}
+        left[#pts - i + 1] = {p.x - sx * h, p.y - sy * h}
     end
     for _, q in ipairs(left) do right[#right + 1] = q end
     return right
@@ -887,9 +1345,10 @@ function mr.sameShape(a, b)
     return true
 end
 
-function mr.twinRecord(levelPath, twin, frame, origin, shell, parts, reach, vec)
+function mr.twinRecord(levelPath, twin, frame, origin, shell, parts, reach, vec, front)
     local dir = levelPath .. mr.daeDir
-    local rec = {frame = frame, origin = {x = origin.x, y = origin.y, z = origin.z}, shell = shell, parts = {}, reach = reach, vec = vec}
+    local rec = {frame = frame, origin = {x = origin.x, y = origin.y, z = origin.z}, shell = shell, parts = {}, reach = reach, vec = vec,
+                 front = front and {x = front.x, y = front.y} or nil}
     for _, inst in ipairs(parts) do
         local path = mr.partFile(inst, dir)
         local p    = mr.poseOf(inst)
@@ -912,27 +1371,42 @@ function mr.readTwin(levelPath, twin)
         if type(rec.origin[k]) ~= "number" then return nil end
     end
     if type(rec.reach) ~= "number" or type(rec.vec) ~= "table" then return nil end
+    if rec.front ~= nil and (type(rec.front) ~= "table" or type(rec.front.x) ~= "number" or type(rec.front.y) ~= "number") then return nil end
     for _, p in ipairs(rec.parts) do
         if type(p) ~= "table" or type(p.path) ~= "string" then return nil end
         for _, k in ipairs({"x", "y", "z", "dx", "dy", "sx", "sy", "sz"}) do
             if type(p[k]) ~= "number" then return nil end
         end
     end
-    if not readFile(C.lead(rec.shell)) then return nil end
+    if not (C.exists(rec.shell) and readFile(C.lead(rec.shell))) then return nil end
     return rec
 end
 
-function mr.placeTwin(file, name, rec, frame)
+function mr.placeTwin(file, name, rec, frame, front)
     local d      = frame.r - rec.frame.r
     local ox, oy = C.turn(rec.frame.x - rec.origin.x, rec.frame.y - rec.origin.y, d)
-    local sx, sy = C.turn(0.0, 1.0, d)
+    local f0     = rec.front or {x = 0.0, y = 1.0}
+    local sx, sy = C.turn(f0.x, f0.y, d)
     local kids   = {mr.kid(rec.shell, mr.matrixOf(vec3(frame.x - ox, frame.y - oy, frame.z - (rec.frame.z - rec.origin.z)), vec3(sx, sy, 0)), vec3(1, 1, 1))}
     for _, p in ipairs(rec.parts) do
-        local x, y      = C.turn(p.x, p.y, frame.r)
-        local dx, dy    = C.turn(p.dx, p.dy, frame.r)
+        local x, y   = C.turn(p.x, p.y, frame.r)
+        local dx, dy = C.turn(p.dx, p.dy, frame.r)
         kids[#kids + 1] = mr.kid(p.path, mr.matrixOf(vec3(frame.x + x, frame.y + y, frame.z + p.z), vec3(dx, dy, 0)), vec3(p.sx, p.sy, p.sz), mr.partCollision(p.path))
+        if not front and mr.isDoor(p.path) then front = vec3(dx, dy, 0):normalized() end
     end
-    return mr.placeGroup(file, name, kids)
+    if not front and rec.front then front = vec3(sx, sy, 0) end
+    return mr.placeGroup(file, name, kids, front)
+end
+
+function mr.sameDrops(a, b)
+    if a == b then return true end
+    local num = "%-?%d+%.?%d*"
+    if a:gsub(num, "#") ~= b:gsub(num, "#") then return false end
+    local next = b:gmatch(num)
+    for v in a:gmatch(num) do
+        if math.abs(tonumber(v) - tonumber(next())) > mr.dropTol + 1e-9 then return false end
+    end
+    return true
 end
 
 function mr.cellTag(i)
@@ -940,6 +1414,7 @@ function mr.cellTag(i)
 end
 
 local function writeNow(file, xml)
+    C.keep(file)
     local ok = writeFile(file, xml)
     if ok ~= nil then return ok == true end
     local back = readFile(file)
@@ -982,53 +1457,23 @@ end
 -- UNITS
 -- =============================================================================
 
-local sigSkip = {id = true, srcIds = true, presets = true}
+local sigSkip, sigText = C.sigSkip, C.sigText
 
 local function sigOf(value)
-    local parts, seen = {}, {}
-    local function put(v, depth)
-        local t = type(v)
-        if t == "number" then
-            parts[#parts + 1] = mr.num(v)
-        elseif t == "string" then
-            parts[#parts + 1] = v
-        elseif t == "boolean" then
-            parts[#parts + 1] = v and "T" or "F"
-        elseif t == "cdata" then
-            parts[#parts + 1] = mr.num(v.x) .. "," .. mr.num(v.y) .. "," .. mr.num(v.z)
-        elseif t == "table" then
-            if seen[v] or depth > 4 then
-                parts[#parts + 1] = "@"
-                return
-            end
-            seen[v]    = true
-            local keys = {}
-            for k in pairs(v) do
-                if not sigSkip[k] then keys[#keys + 1] = k end
-            end
-            table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
-            parts[#parts + 1] = "{"
-            for _, k in ipairs(keys) do
-                parts[#parts + 1] = tostring(k)
-                put(v[k], depth + 1)
-            end
-            parts[#parts + 1] = "}"
-        end
-    end
-    put(value, 0)
-    return hashStringSHA256(table.concat(parts, "|"))
+    return hashStringSHA256(sigText(value))
 end
 
 local function cellOf(road)
     if road.building and road.home then return mr.buildingCell(road.building), road.home end
-    if road.chain then
+    if road.chain or road.kind or (road.source == "meshroad" and not road.building and road.points) then
         local lx, ly, hx, hy, lz = math.huge, math.huge, -math.huge, -math.huge, math.huge
         for i, p in ipairs(road.points) do
             lx, ly = math.min(lx, p.x), math.min(ly, p.y)
             hx, hy = math.max(hx, p.x), math.max(hy, p.y)
             lz     = math.min(lz, p.z - (road.depths and road.depths[i] or 0.0))
         end
-        return mr.chainCell(road.chain), {x = C.roundTo((lx + hx) / 2.0, 100), y = C.roundTo((ly + hy) / 2.0, 100), z = C.roundTo(lz, 100)}
+        local own = (road.chain and mr.chainCell(road.chain)) or (road.kind and mr.structCell(road.persistentId or road.name)) or mr.wallCell(road.persistentId or road.name)
+        return own, {x = C.roundTo((lx + hx) / 2.0, 100), y = C.roundTo((ly + hy) / 2.0, 100), z = C.roundTo(lz, 100)}
     end
     local pts = road.points or road.ring
     if not pts or #pts == 0 then return nil end
@@ -1048,12 +1493,17 @@ local function unitsOf(paths)
     local list = {}
     for _, road in ipairs(paths) do
         local cell, origin = cellOf(road)
+        C.jobPause()
         if cell then
             local sig = sigOf(road)
             if mr.isBuilding(cell) then sig = hashStringSHA256(sig .. "|" .. MD.layout()) end
+            local src = {}
+            for _, sid in ipairs(road.srcIds or {road.id}) do src[#src + 1] = P.identOf(sid) end
+            table.sort(src)
             list[#list + 1] = {
-                road = road, cell = cell, origin = origin, sig = sig,
-                base = mr.daeName(road.persistentId or road.name or road.id),
+                road  = road, cell = cell, origin = origin, sig = sig, own = sig:sub(1, 12), auto = "", src = src,
+                joint = road.jointSig and hashStringSHA256(road.jointSig):sub(1, 12) or "",
+                base  = mr.daeName(road.persistentId or road.name or road.id),
             }
         end
     end
@@ -1117,7 +1567,7 @@ local function contextOf(sel, candidates)
     local cells = {}
     for _, road in ipairs(P.collectUnits(sel).paths) do
         local cell = cellOf(road)
-        if cell and not cell:find("^[bc]") and scenetree.findObject(mr.daePrefix .. cell) then cells[cell] = true end
+        if cell and not cell:find("^[bcw]") and scenetree.findObject(mr.daePrefix .. cell) then cells[cell] = true end
     end
     local out, seen = {}, {}
     for _, id in ipairs(sel) do
@@ -1201,7 +1651,7 @@ function mr.chunk(entries, origin)
                 end
                 for _, tag in ipairs(order) do
                     local part = (#order == 1) and sm or {verts = sm.verts, uvs = sm.uvs, uvs2 = sm.uvs2, normals = sm.normals, material = sm.material, tint = sm.tint,
-                                                          module = sm.module, faces = split[tag]}
+                                                          module = sm.module, kind = sm.kind, spot = sm.spot, look = sm.look, faces = split[tag]}
                     local into = mine
                     if tag ~= own then
                         local pc = by[tag]
@@ -1275,7 +1725,7 @@ local function bake(ids, origin)
         local meshes = O.build(road, plan, P.keptUnit, cache)
         if meshes then
             for _, sm in ipairs(meshes) do
-                if sm.module or sm.material == MD.darkMat or tostring(sm.material):find("^mage_tint_") then P.needMat(sm.material, true) end
+                if sm.module or MD.ownMat(sm.material) or tostring(sm.material):find("^mage_tint_") then P.needMat(sm.material, true) end
             end
             mr.addEntries(entries, road, mr.daeName(road.persistentId or road.name or road.id) .. "_" .. k, P.keptWalls(meshes))
         end
@@ -1307,13 +1757,72 @@ end
 local function ownCell(o, cell, levelPath)
     local whole = o:getClassName() == "Prefab"
     local file  = o:getField(whole and "filename" or "shapeName", 0)
-    return norm(file or "") == norm(levelPath .. mr.daeDir .. "mage_" .. cell .. (whole and ".prefab.json" or ".dae"))
+    return (norm(file or ""):gsub("%.r%d+%.dae$", ".dae")) == norm(levelPath .. mr.daeDir .. "mage_" .. cell .. (whole and ".prefab.json" or ".dae"))
+end
+
+local function revFiles(dir, cell)
+    local held = mr.revs
+    if not held then return C.files(dir, "mage_" .. cell .. ".r*.dae", 0) end
+    if held.dir ~= dir then
+        local by = {}
+        for _, f in ipairs(C.files(dir, "mage_*.r*.dae", 0)) do
+            local c = C.lead(tostring(f)):match("([^/]+)$"):lower():match("^mage_(.+)%.r%d+%.dae$")
+            if c then
+                by[c] = by[c] or {}
+                by[c][#by[c] + 1] = f
+            end
+        end
+        held.dir, held.by = dir, by
+    end
+    return held.by[cell:lower()] or {}
+end
+
+local function structFiles(levelPath, cell)
+    local dir, out, seen = levelPath .. mr.daeDir, {}, {}
+    local function add(f)
+        f = C.lead(tostring(f))
+        if f:match("%.r%d+%.dae$") and not seen[norm(f)] then
+            seen[norm(f)] = true
+            out[#out + 1] = f
+        end
+    end
+    for _, f in ipairs(revFiles(dir, cell)) do add(f) end
+    local o = scenetree.findObject(mr.daePrefix .. cell)
+    if o and o:getClassName() == "TSStatic" and ownCell(o, cell, levelPath) then add(o:getField("shapeName", 0)) end
+    if o and o:getClassName() == "Prefab" and ownCell(o, cell, levelPath) then
+        for sh in (readFile(tostring(o:getField("filename", 0))) or ""):gmatch('"shapeName"%s*:%s*"([^"]+)"') do
+            if sh:find("mage_" .. cell .. ".r", 1, true) then add(sh) end
+        end
+    end
+    return out
+end
+
+mr.structSeen = {}
+
+function mr.structFile(levelPath, cell)
+    local n = mr.structSeen[cell] or 0
+    for _, f in ipairs(structFiles(levelPath, cell)) do n = math.max(n, tonumber(f:match("%.r(%d+)%.dae$")) or 0) end
+    mr.structSeen[cell] = n + 1
+    local file = levelPath .. mr.daeDir .. "mage_" .. cell .. ".r" .. (n + 1) .. ".dae"
+    local by   = mr.revs and mr.revs.by
+    if by then
+        by[cell:lower()] = by[cell:lower()] or {}
+        table.insert(by[cell:lower()], file)
+    end
+    return file
+end
+
+function mr.dropStruct(levelPath, cell)
+    for _, f in ipairs(structFiles(levelPath, cell)) do mr.drop(f) end
 end
 
 local function removeCell(cell, levelPath, pieces)
     for _, nm in ipairs(pieces or {}) do
         local po = scenetree.findObject(mr.daePrefix .. nm)
-        if levelPath then mr.drop(levelPath .. mr.daeDir .. "mage_" .. nm .. ".dae") end
+        if levelPath then
+            mr.dropStruct(levelPath, nm)
+            mr.drop(levelPath .. mr.daeDir .. "mage_" .. nm .. ".dae")
+        end
         if po then
             po:delete()
             C.collide()
@@ -1322,6 +1831,7 @@ local function removeCell(cell, levelPath, pieces)
     if not cell then return false end
     local o = scenetree.findObject(mr.daePrefix .. cell)
     if levelPath then
+        mr.dropStruct(levelPath, cell)
         mr.drop(levelPath .. mr.daeDir .. "mage_" .. cell .. ".dae")
         mr.drop(levelPath .. mr.daeDir .. "mage_" .. cell .. ".prefab.json")
     end
@@ -1344,9 +1854,7 @@ local function placeReady(all)
     end
 end
 
-local function breathe()
-    if os.clock() >= job.stop then coroutine.yield() end
-end
+local breathe = C.jobPause
 
 local function settle(all)
     local bad = mr.flush(breathe)
@@ -1365,17 +1873,241 @@ local function pause(k, n)
     end
     job.one = true
     placeReady(false)
-    if os.clock() > job.stop then coroutine.yield() end
+    C.jobPause()
     return nil
 end
 
-local function run(ids, full)
+mr.partPad   = 4.0
+mr.partReach = 8.0
+mr.partBig   = 1000000.0
+mr.partShare = 0.5
+mr.partTurns = 16
+
+function mr.boxOf(road)
+    local pts = road.points or road.ring
+    local b   = O.span(pts, 1, #pts, O.reach(road, pts), 0.0)
+    return {math.floor(b.lx * 10) / 10, math.floor(b.ly * 10) / 10, math.ceil(b.hx * 10) / 10, math.ceil(b.hy * 10) / 10}
+end
+
+function mr.segsOf(road)
+    local fine = road.points and O.fine(road) or {}
+    if #fine < 2 then return nil end
+    local out = {}
+    for i, b in ipairs(fine) do out[i] = {math.floor(b.lx * 10) / 10, math.floor(b.ly * 10) / 10, math.ceil(b.hx * 10) / 10, math.ceil(b.hy * 10) / 10} end
+    return out
+end
+
+function mr.lookOf(old)
+    local L = {keys = {}, grid = C.newGrid(mr.daeCell), big = {}, byIdent = {}, byCell = {}}
+    for key, u in pairs(old.units) do
+        local b = u.box
+        if type(b) ~= "table" or type(u.src) ~= "table" or (u.segs ~= nil and type(u.segs) ~= "table") then return nil end
+        local i   = #L.keys + 1
+        L.keys[i] = key
+        for _, q in ipairs(u.segs or {b}) do
+            if (q[3] - q[1]) * (q[4] - q[2]) > mr.partBig then L.big[#L.big + 1] = i else C.gridAdd(L.grid, i, q[1], q[2], q[3], q[4]) end
+        end
+        for _, s in ipairs(u.src) do
+            local l                = L.byIdent[tostring(s)] or {}
+            L.byIdent[tostring(s)] = l
+            l[#l + 1]              = key
+        end
+        local c          = L.byCell[u.cell] or {}
+        L.byCell[u.cell] = c
+        c[#c + 1]        = key
+    end
+    return L
+end
+
+function mr.touchOf(part, b, pad, fn, segs)
+    local L, units, done = part.look, part.old.units, {}
+    for _, q in ipairs(segs or {b}) do
+        local function try(i)
+            if done[i] then return end
+            local key = L.keys[i]
+            local u   = units[key]
+            for _, o in ipairs(u.segs or {u.box}) do
+                if o[1] <= q[3] + pad and q[1] - pad <= o[3] and o[2] <= q[4] + pad and q[2] - pad <= o[4] then
+                    done[i] = true
+                    fn(key)
+                    return
+                end
+            end
+        end
+        for _, i in ipairs(C.gridNear(L.grid, q[1] - pad, q[2] - pad, q[3] + pad, q[4] + pad)) do try(i) end
+        for _, i in ipairs(L.big) do try(i) end
+    end
+end
+
+function mr.identMap()
+    local m = mr.idents
+    if m and m.members == Store.members() and m.level == Store.level() then return m.map end
+    m = {members = Store.members(), level = Store.level(), map = {}}
+    for _, id in ipairs(Store.list()) do
+        local ident = P.identOf(id)
+        if ident then
+            local l                = m.map[tostring(ident)] or {}
+            m.map[tostring(ident)] = l
+            l[#l + 1]              = id
+        end
+    end
+    mr.idents = m
+    return m.map
+end
+
+function mr.partAdd(part, id)
+    if part.ids[id] then return false end
+    local ident = P.identOf(id)
+    if not ident then return false end
+    part.ids[id]                 = true
+    part.list[#part.list + 1]    = id
+    part.idents[tostring(ident)] = true
+    part.grew                    = true
+    return tostring(ident)
+end
+
+function mr.partWant(part, key)
+    for _, s in ipairs(part.old.units[key].src) do
+        for _, id in ipairs(part.map[tostring(s)] or {}) do mr.partAdd(part, id) end
+        for _, id in ipairs(part.scene[tostring(s)] or {}) do mr.partAdd(part, id) end
+    end
+end
+
+function mr.partDeep(part, key)
+    if part.deep[key] then return end
+    part.deep[key] = true
+    part.grew      = true
+end
+
+function mr.crossKeys()
+    local out = {}
+    for _, c in ipairs(P.crossList()) do out[string.format("%.2f|%.2f|%.2f|%.2f", c.p.x, c.p.y, c.p.z, c.w)] = c.p end
+    return out
+end
+
+function mr.partStart(ids, old, now)
+    local was = mr.inc
+    mr.inc    = nil
+    if not was or was.level ~= now.level or was.stamp ~= old.stamp or was.token ~= now.token or was.layout ~= now.layout or not Gr.coarse(was.ext, was.ground) then return nil end
+    local ch    = Store.since(was.mark)
+    local stale = ch and Gr.staleBoxes()
+    local look  = stale and mr.lookOf(old)
+    if not look then return nil end
+    local part = {look = look, old = old, ids = {}, list = {}, idents = {}, deep = {}, group = {}, seed = {}, scene = {}, map = mr.identMap(),
+                  most = (#ids + #Store.list()) * mr.partShare, turns = 0}
+    for _, id in ipairs(ids) do
+        local ident = not Store.isGhost(id) and P.identOf(id)
+        if ident then
+            local l                     = part.scene[tostring(ident)] or {}
+            part.scene[tostring(ident)] = l
+            l[#l + 1]                   = id
+            part.seed[tostring(ident)]  = true
+            mr.partAdd(part, id)
+        end
+    end
+    local lost = false
+    for id in pairs(ch) do
+        local ident = mr.partAdd(part, id)
+        if ident then part.seed[ident] = true elseif not part.ids[id] then lost = true end
+    end
+    if lost then
+        for key, u in pairs(old.units) do
+            for _, s in ipairs(u.src) do
+                if not (part.map[tostring(s)] or part.scene[tostring(s)]) then mr.partDeep(part, key) end
+            end
+        end
+    end
+    for _, b in ipairs(stale) do mr.touchOf(part, b, mr.partReach, function(key) mr.partDeep(part, key) end) end
+    for k, p in pairs(now.cross) do
+        if not was.cross[k] then mr.touchOf(part, {p.x, p.y, p.x, p.y}, mr.partReach, function(key) mr.partDeep(part, key) end) end
+    end
+    for k, p in pairs(was.cross) do
+        if not now.cross[k] then mr.touchOf(part, {p.x, p.y, p.x, p.y}, mr.partReach, function(key) mr.partDeep(part, key) end) end
+    end
+    return part
+end
+
+function mr.partSame(o, u, box)
+    if not o or o.own ~= u.own or o.auto ~= u.auto or o.joint ~= u.joint or o.cell ~= u.cell or #o.src ~= #u.src then return false end
+    for i = 1, 4 do
+        if o.box[i] ~= box[i] then return false end
+    end
+    for i = 1, #u.src do
+        if o.src[i] ~= u.src[i] then return false end
+    end
+    return true
+end
+
+function mr.partGrow(part, units, judge)
+    local old, look = part.old.units, part.look
+    part.turns      = part.turns + 1
+    part.grew       = false
+    local function want(key) mr.partWant(part, key) end
+    for ident in pairs(part.idents) do
+        for _, key in ipairs(look.byIdent[ident] or {}) do want(key) end
+    end
+    for key, u in pairs(units) do
+        local deep = false
+        for _, s in ipairs(u.src) do
+            local keys = look.byIdent[s]
+            if not keys or part.seed[s] then deep = true end
+            for _, k in ipairs(keys or {}) do deep = deep or part.deep[k] end
+        end
+        if deep then mr.partDeep(part, key) end
+    end
+    local function ring(b, segs)
+        mr.touchOf(part, b, mr.partPad, function(k)
+            want(k)
+            mr.touchOf(part, old[k].box, mr.partPad, want, old[k].segs)
+        end, segs)
+    end
+    local list = tableKeys(part.deep)
+    for _, key in ipairs(list) do
+        local u, o = units[key], old[key]
+        local box  = u and mr.boxOf(u.road)
+        local segs = box and mr.segsOf(u.road)
+        if o then
+            want(key)
+            ring(o.box, o.segs)
+        end
+        if box then ring(box, segs) end
+        if not (u and mr.partSame(o, u, box)) then
+            local function near(k) mr.partDeep(part, k) end
+            if o then mr.touchOf(part, o.box, mr.partReach, near, o.segs) end
+            if box then mr.touchOf(part, box, mr.partReach, near, segs) end
+        end
+    end
+    if part.grew then return true end
+    local dirty, plan, keyOf = judge()
+    for cell in pairs(dirty) do
+        for _, key in ipairs(look.byCell[cell] or {}) do mr.partDeep(part, key) end
+        for key, u in pairs(units) do
+            if u.cell == cell and part.deep[key] and u.road.drawn == "walk" then part.group[key] = true end
+        end
+    end
+    for key in pairs(part.group) do
+        local u = units[key]
+        for _, nb in ipairs(u and plan.neighbors[u.road] or {}) do
+            local k = keyOf[nb]
+            if k and not part.group[k] and nb.drawn == "walk" and O.touching(u.road, nb) then
+                part.group[k] = true
+                part.grew     = true
+                mr.partDeep(part, k)
+            end
+        end
+    end
+    return part.grew
+end
+
+local function run(ids, full, dry, token)
     if not G.getStyleCfg() then P.loadStyles() end
     if not G.getStyleCfg() then return tostring(G.getStyleErr()), false end
     if not G.curbMaterialName() then return tr("curb.material is not set in the styles config"), false end
     local levelPath = editor.getLevelPath()
     if levelPath == "" then return "no level path", false end
     local t0 = os.clock()
+    C.jobPause(0, mr.progressSteps)
+    P.autoFresh()
 
     local all, seen = {}, {}
     for _, list in ipairs({ids or {}, Store.list()}) do
@@ -1386,67 +2118,122 @@ local function run(ids, full)
             end
         end
     end
-    local paths   = P.collectUnits(all).paths
-    local units   = unitsOf(paths)
-    local plan    = O.plan(paths)
-    local baseSig = {}
-    for _, u in pairs(units) do baseSig[u.road] = u.sig end
-    for _, u in pairs(units) do
-        local nbs = plan.neighbors[u.road]
-        if nbs and #nbs > 0 then
-            local parts = {u.sig}
-            for _, nb in ipairs(nbs) do parts[#parts + 1] = baseSig[nb] or "" end
-            u.sig = hashStringSHA256(table.concat(parts, "|"))
-        end
-    end
-    local buildCache = {}
-    local indexPath  = levelPath .. mr.daeDir .. mr.indexFile
-    local cfgSig     = sigOf({cfg = G.getStyleCfg(), version = mr.indexVersion, cell = mr.daeCell})
-    local prev       = mr.readIndex(levelPath)
-    local old        = (not full) and prev or nil
+    local prev      = mr.readIndex(levelPath, true)
+    local indexPath = levelPath .. mr.daeDir .. mr.indexFile
+    local cfgSig    = sigOf({cfg = G.getStyleCfg(), version = mr.indexVersion, cell = mr.daeCell})
+    local old       = (not full) and prev or nil
     if not old or old.version ~= mr.indexVersion or old.config ~= cfgSig then
         old, full = nil, true
     end
+    local now  = {level = levelPath, mark = Store.changes(), token = token, layout = MD.layout(), cross = dry and {} or mr.crossKeys(), dug = C.groundRev}
+    local part = (old and not dry) and mr.partStart(ids or {}, old, now) or nil
+    if not dry then mr.inc = nil end
+    local paths, units, plan, byCell, dirty, changed, why
+    local function read(list)
+        paths = P.collectUnits(list, nil, C.jobPause).paths
+        units = unitsOf(paths)
+        plan  = O.plan(paths)
+        for key, u in pairs(units) do
+            local auto = P.autoSig(u.road)
+            local was  = prev and type(prev.units) == "table" and prev.units[key]
+            if was and type(was.drops) == "string" and mr.sameDrops(was.drops, auto) then auto = was.drops end
+            if auto ~= "" then
+                u.auto  = hashStringSHA256(auto):sub(1, 12)
+                u.drops = auto
+                u.sig   = hashStringSHA256(u.sig .. "|" .. auto)
+            end
+            C.jobPause()
+        end
+        local baseSig = {}
+        for _, u in pairs(units) do baseSig[u.road] = u.sig end
+        for _, u in pairs(units) do
+            local nbs = plan.neighbors[u.road]
+            if nbs and #nbs > 0 then
+                local parts = {u.sig}
+                for _, nb in ipairs(nbs) do parts[#parts + 1] = baseSig[nb] or "" end
+                u.sig = hashStringSHA256(table.concat(parts, "|"))
+            end
+        end
+    end
+    local function note(key, cell, reason)
+        why[#why + 1] = {key = key, cell = cell, why = reason}
+    end
+    local function judge()
+        byCell, dirty, changed, why = {}, {}, 0, {}
+        local keyOf                 = {}
+        for key, u in pairs(units) do
+            keyOf[u.road] = key
+            if not part or part.deep[key] then
+                local c = byCell[u.cell]
+                if not c then
+                    c              = {origin = u.origin, units = {}}
+                    byCell[u.cell] = c
+                end
+                c.units[#c.units + 1] = u
+            end
+        end
+        if full then
+            for cell in pairs(byCell) do dirty[cell] = true end
+            changed = tableSize(units)
+            if dry then note("", "", prev and "the settings or the version of the mod changed: all is built again" or "nothing is built yet: all is built") end
+            return dirty, plan, keyOf
+        end
+        for key, u in pairs(units) do
+            if not part or part.deep[key] then
+                local o = old.units[key]
+                C.jobPause()
+                u.gs    = Gr.sigAlong(u.road.points, u.road.widths)
+                u.stale = Gr.staleAt(u.road.points, u.road.widths) or (o ~= nil and type(o.gs) == "string" and o.gs ~= u.gs)
+                if not o or o.sig ~= u.sig or o.cell ~= u.cell or u.stale then
+                    dirty[u.cell] = true
+                    if o and o.cell then dirty[o.cell] = true end
+                    changed = changed + 1
+                    if dry then
+                        note(key, u.cell, (not o and "new") or (o.cell ~= u.cell and "moved to another area") or (u.stale and "the ground under it") or
+                            (not o.own and "changed (built before this version, no detail)") or (o.joint ~= u.joint and "its joint, or the line joined to it") or
+                            (o.own ~= u.own and "the line itself") or (o.auto ~= u.auto and ("a crossing or a garage beside it, was <" .. tostring(o.drops or "") .. "> now <" .. tostring(u.drops or "") .. ">")) or "a line that overlaps it")
+                    end
+                end
+            end
+        end
+        for key, o in pairs(old.units) do
+            if not units[key] and (not part or part.deep[key]) then
+                dirty[o.cell] = true
+                changed       = changed + 1
+                if dry then note(key, o.cell, "the line is gone") end
+            end
+        end
+        local seen = {}
+        for cell in pairs(part and part.look.byCell or byCell) do
+            local o     = scenetree.findObject(mr.daePrefix .. cell)
+            local whole = o and o:getClassName() == "Prefab"
+            local kids  = whole and mr.prefabKids(o)
+            local lost  = (not o and "its built object is not in the world") or (mr.isBuilding(cell) and not whole and "the building is not one group") or
+                (whole and #kids == 0 and "the building has no parts") or (whole and mr.partGone(kids, seen) and "a file of the building's parts is gone") or
+                (not whole and not C.exists(o:getField("shapeName", 0)) and "the file of its built object is gone")
+            if lost then
+                if dry and not dirty[cell] then note("", cell, lost) end
+                dirty[cell] = true
+            end
+        end
+        return dirty, plan, keyOf
+    end
+    while part do
+        read(part.list)
+        if not mr.partGrow(part, units, judge) then break end
+        if #part.list > part.most or part.turns > mr.partTurns then part = nil end
+    end
+    if not part then
+        read(all)
+        judge()
+    end
+    local buildCache = {}
     local wasPieces  = prev and prev.pieces or {}
     local pieces     = {}
     if not full then
         for cell, list in pairs(wasPieces) do pieces[cell] = list end
     end
-
-    local byCell = {}
-    for _, u in pairs(units) do
-        local c = byCell[u.cell]
-        if not c then
-            c              = {origin = u.origin, units = {}}
-            byCell[u.cell] = c
-        end
-        c.units[#c.units + 1] = u
-    end
-
-    local dirty, changed = {}, 0
-    if full then
-        for cell in pairs(byCell) do dirty[cell] = true end
-        changed = tableSize(units)
-    else
-        for key, u in pairs(units) do
-            local o = old.units[key]
-            if not o or o.sig ~= u.sig or o.cell ~= u.cell then
-                dirty[u.cell] = true
-                if o and o.cell then dirty[o.cell] = true end
-                changed = changed + 1
-            end
-        end
-        for key, o in pairs(old.units) do
-            if not units[key] then
-                dirty[o.cell] = true
-                changed       = changed + 1
-            end
-        end
-        for cell in pairs(byCell) do
-            local o = scenetree.findObject(mr.daePrefix .. cell)
-            if not o or (mr.isBuilding(cell) and o:getClassName() ~= "Prefab") then dirty[cell] = true end
-        end
-    end
+    if dry then return {changed = changed, areas = tableSize(dirty), units = tableSize(units), list = why} end
 
     local order = tableKeysSorted(dirty)
     local est   = 0
@@ -1473,6 +2260,12 @@ local function run(ids, full)
     local function later(cell, fn)
         queue[#queue + 1] = {name = mr.daePrefix .. cell, file = levelPath .. mr.daeDir .. "mage_" .. cell .. ".prefab.json", fn = fn, fresh = not scenetree.findObject(mr.daePrefix .. cell)}
     end
+    local function shareTwin(cell, twin, rec, frame, home)
+        twins[twin] = rec
+        later(cell, function() return mr.placeTwin(levelPath .. mr.daeDir .. "mage_" .. cell .. ".prefab.json", mr.daePrefix .. cell, rec, frame, home and mr.fronts[home]) end)
+        mr.dropStruct(levelPath, cell)
+        mr.drop(levelPath .. mr.daeDir .. "mage_" .. cell .. ".dae")
+    end
     local function twinOf(c)
         local road             = c.units[1].road
         local home             = road.building and B.ofKey(road.building)
@@ -1493,7 +2286,15 @@ local function run(ids, full)
     for k, cell in ipairs(order) do
         local bad = pause(share(0.0, w1, k, #order), steps)
         if bad then return tr("could not write %s", bad), false end
-        local c                = byCell[cell]
+        local c    = byCell[cell]
+        local home = c and c.units[1] and c.units[1].road.building
+        if c then
+            local d, m = 0, 0
+            for _, u in ipairs(c.units) do
+                if u.road.source == "meshroad" then m = m + 1 else d = d + 1 end
+            end
+            mr.cellKind[cell] = (m > d) and "meshes" or "sidewalks"
+        end
         local entries          = {}
         local farEntries       = {}
         local parts            = {}
@@ -1505,16 +2306,14 @@ local function run(ids, full)
         local room   = twin and roomOf(c, cell)
         if rec and (room <= rec.reach + mr.twinRoom or not mr.sameShape(rec.vec, vec)) then rec, twin = nil, nil end
         if rec then
-            twins[twin] = rec
-            later(cell, function() return mr.placeTwin(levelPath .. mr.daeDir .. "mage_" .. cell .. ".prefab.json", mr.daePrefix .. cell, rec, frame) end)
-            mr.drop(levelPath .. mr.daeDir .. "mage_" .. cell .. ".dae")
+            shareTwin(cell, twin, rec, frame, home)
             shared, reused = shared + 1, true
         end
         local strips, reach = {}, 0.0
         if c and not reused then
             table.sort(c.units, function(a, b) return a.key < b.key end)
             for _, u in ipairs(c.units) do
-                local meshes, err = O.build(u.road, plan, P.keptUnit, buildCache)
+                local meshes, err = O.build(u.road, plan, u.stale and P.buildUnit or P.keptUnit, buildCache)
                 if twin then
                     strips[#strips + 1] = mr.stripOf(u.road)
                     reach               = math.max(reach, mr.reachOf((buildCache[u.road] and buildCache[u.road].meshes) or meshes or {}, {strips[#strips]}))
@@ -1525,7 +2324,7 @@ local function run(ids, full)
                     if err == P.buildError then failed[cell] = true end
                 else
                     for _, sm in ipairs(meshes) do
-                        if sm.module or sm.material == MD.darkMat or tostring(sm.material):find("^mage_tint_") then P.needMat(sm.material, true) end
+                        if sm.module or MD.ownMat(sm.material) or tostring(sm.material):find("^mage_tint_") then P.needMat(sm.material, true) end
                     end
                     meshes = P.keptWalls(meshes)
                     if split then
@@ -1548,29 +2347,40 @@ local function run(ids, full)
             pieces[cell] = nil
         else
             local more = {}
-            if not split then entries, more = mr.chunk(entries, c.origin) end
-            local origin    = c.origin
-            local file      = levelPath .. mr.daeDir .. "mage_" .. cell .. ".dae"
+            if not split and cell:sub(1, 1) ~= "s" then entries, more = mr.chunk(entries, c.origin) end
+            local origin = c.origin
+            local file   = levelPath .. mr.daeDir .. "mage_" .. cell .. ".dae"
             if twin and room <= reach + mr.twinRoom then twin = nil end
-            if twin then file = levelPath .. mr.daeDir .. mr.partDir .. mr.twinPrefix .. twin .. ".dae" end
-            local lod       = split and {near = mr.lodSizes.near, far = mr.lodSizes.far, null = mr.lodSizes.null, farEntries = farEntries} or nil
-            local xml, _, t = mr.buildDae(entries, origin, lod)
+            local fresh = not twin
+            local old   = fresh and structFiles(levelPath, cell) or nil
+            if fresh then file = mr.structFile(levelPath, cell) end
+            local front     = split and (mr.frontOf(parts) or (home and mr.fronts[home]) or mr.frontBy(c.units)) or nil
+            local shellOf   = front and mr.turnEntries(entries, origin, front) or entries
+            local farOf     = (front and split) and mr.turnEntries(farEntries, origin, front) or farEntries
+            local lod       = split and {near = mr.lodSizes.near, far = mr.lodSizes.far, null = mr.lodSizes.null, farEntries = farOf} or nil
+            local xml, _, t = mr.buildDae(shellOf, origin, lod)
+            if twin then file = levelPath .. mr.daeDir .. mr.partDir .. mr.twinPrefix .. twin .. "_" .. hashStringSHA256(xml):sub(1, 8) .. ".dae" end
             if not mr.writeChecked(file, xml) then
                 local status = tr("could not write %s", file)
                 log('E', logTag, status)
                 return status, false
             end
-            local rec = twin and mr.twinRecord(levelPath, twin, frame, origin, file, parts, reach, vec)
-            if rec then
-                twins[twin] = rec
+            if fresh then
+                for _, f in ipairs(old) do mr.drop(f) end
                 mr.drop(levelPath .. mr.daeDir .. "mage_" .. cell .. ".dae")
-                later(cell, function() return mr.placeTwin(levelPath .. mr.daeDir .. "mage_" .. cell .. ".prefab.json", mr.daePrefix .. cell, rec, frame) end)
+            end
+            local rec = twin and mr.twinRecord(levelPath, twin, frame, origin, file, parts, reach, vec, front)
+            if rec then
+                shareTwin(cell, twin, rec, frame, home)
             elseif twin then
                 local status = tr("could not write %s", levelPath .. mr.daeDir .. mr.partDir .. mr.twinPrefix .. twin .. ".json")
                 log('E', logTag, status)
                 return status, false
             elseif split or #parts > 0 then
-                later(cell, function() return mr.placePrefab(levelPath .. mr.daeDir .. "mage_" .. cell .. ".prefab.json", file, mr.daePrefix .. cell, origin, parts) end)
+                local f = mr.frontOf(parts) or (home and cell == mr.buildingCell(home) and front) or nil
+                if f and home then mr.fronts[home] = f end
+                local turned = front ~= nil
+                later(cell, function() return mr.placePrefab(levelPath .. mr.daeDir .. "mage_" .. cell .. ".prefab.json", file, mr.daePrefix .. cell, origin, parts, front or (home and mr.fronts[home]) or f, turned) end)
             else
                 local pf = levelPath .. mr.daeDir .. "mage_" .. cell .. ".prefab.json"
                 mr.drop(pf)
@@ -1578,13 +2388,16 @@ local function run(ids, full)
                 local names, made             = {}, {}
                 for _, pc in ipairs(more) do
                     local nm          = cell .. "_p" .. pc.tag
-                    local pfile       = levelPath .. mr.daeDir .. "mage_" .. nm .. ".dae"
+                    local pold        = structFiles(levelPath, nm)
+                    local pfile       = mr.structFile(levelPath, nm)
                     local pxml, _, pt = mr.buildDae(pc.entries, pc.origin)
                     if not mr.writeChecked(pfile, pxml) then
                         local status = tr("could not write %s", pfile)
                         log('E', logTag, status)
                         return status, false
                     end
+                    for _, f in ipairs(pold) do mr.drop(f) end
+                    mr.drop(levelPath .. mr.daeDir .. "mage_" .. nm .. ".dae")
                     job.statics[#job.statics + 1] = {file = pfile, name = mr.daePrefix .. nm, pos = vec3(pc.origin.x, pc.origin.y, pc.origin.z)}
                     names[#names + 1], made[nm]   = nm, true
                     t                             = t + pt
@@ -1627,10 +2440,6 @@ local function run(ids, full)
     job.phase = 2
     local bad = settle(true)
     if bad then return tr("could not write %s", bad), false end
-    for _, q in ipairs(queue) do
-        local o = scenetree.findObject(q.name)
-        if o then o:delete() end
-    end
     for k, q in ipairs(queue) do
         bad = pause(placing(0, k, #queue), steps)
         if bad then return tr("could not write %s", bad), false end
@@ -1643,10 +2452,9 @@ local function run(ids, full)
     end
     bad = settle(true)
     if bad then return tr("could not write %s", bad), false end
-    local mg = scenetree.MissionGroup
     for k, q in ipairs(queue) do
         pause(placing(1, k, #queue), steps)
-        if not q.spawn(mg) then
+        if not q.spawn(mr.group(mr.kindOf(q.name))) then
             local status = tr("could not write %s", q.file)
             log('E', logTag, status)
             return status, false
@@ -1662,21 +2470,54 @@ local function run(ids, full)
     if (rebuilt + removed) > 0 then editor.setDirty() end
 
     local saved, shown = {}, {}
-    for key, u in pairs(units) do
-        if not failed[u.cell] and not empty[key] and scenetree.findObject(mr.daePrefix .. u.cell) then
-            for _, sid in ipairs(u.road.srcIds or {u.road.id}) do shown[#shown + 1] = sid end
-        end
-        if not failed[u.cell] then
-            local src = {}
-            for _, sid in ipairs(u.road.srcIds or {u.road.id}) do src[#src + 1] = P.identOf(sid) end
-            table.sort(src)
-            saved[key] = {cell = u.cell, sig = u.sig, src = src}
+    if part then
+        for key, o in pairs(old.units) do
+            if not part.deep[key] then saved[key] = o end
         end
     end
-    local indexOk = C.writeJson(indexPath, {version = mr.indexVersion, config = cfgSig, units = saved, pieces = next(pieces) and pieces or nil})
+    for key, u in pairs(units) do
+        if not part or part.deep[key] then
+            if not failed[u.cell] and not empty[key] and scenetree.findObject(mr.daePrefix .. u.cell) then
+                for _, sid in ipairs(u.road.srcIds or {u.road.id}) do shown[#shown + 1] = sid end
+            end
+            if not failed[u.cell] then
+                local box  = mr.boxOf(u.road)
+                saved[key] = {cell = u.cell, sig = u.sig, own = u.own, auto = u.auto, drops = u.drops, joint = u.joint, src = u.src, box = box,
+                              segs = mr.segsOf(u.road), gs = u.gs or Gr.sigAlong(u.road.points, u.road.widths)}
+            end
+        end
+    end
+    now.stamp     = hashStringSHA256(tostring(os.time()) .. "|" .. tostring(os.clock()) .. "|" .. tostring(now.mark)):sub(1, 16)
+    local indexOk = C.writeJson(indexPath, {version = mr.indexVersion, config = cfgSig, stamp = now.stamp, units = saved, pieces = next(pieces) and pieces or nil})
+    if indexOk and next(failed) == nil then Gr.stale.at = {} end
+    local sound = indexOk and next(failed) == nil and skipped == 0
+    if sound then
+        local lx, ly, hx, hy = math.huge, math.huge, -math.huge, -math.huge
+        for _, u in pairs(saved) do
+            lx, ly, hx, hy = math.min(lx, u.box[1]), math.min(ly, u.box[2]), math.max(hx, u.box[3]), math.max(hy, u.box[4])
+        end
+        now.ext    = (lx <= hx) and {lx, ly, hx, hy} or nil
+        now.ground = Gr.coarse(now.ext)
+        mr.inc     = now
+    end
+    C.jobPause()
 
     mr.saveSums()
-    local swept = mr.sweepFiles(levelPath)
+    local _, aiBad = require("editor/mage/modules/Ai").sync(true)
+    C.jobPause()
+    local swept, lost = 0, 0
+    local quiet       = part ~= nil and rebuilt + removed + placed == 0 and mr.keptAll(levelPath)
+    if not part then
+        swept, lost = mr.sweepFiles(levelPath)
+        mr.owed     = nil
+        mr.keepAll(levelPath)
+    elseif not quiet then
+        lost    = mr.sweepLight(levelPath)
+        mr.owed = levelPath
+        if lost > 0 then editor.setDirty() end
+        mr.keepAll(levelPath)
+    end
+    removed = removed + lost
     local status
     if #order == 0 then
         status = tr("everything is up to date")
@@ -1690,33 +2531,46 @@ local function run(ids, full)
         if skipped > 0 then status = status .. ", " .. tr("%d skipped", skipped) end
         status = status .. string.format(" - %.1f s", os.clock() - t0)
     end
+    if aiBad then status = status .. ", " .. tr("the map's map.json could not be read, the AI roads were not written") end
     if swept > 0 then status = status .. ", " .. tr("%d files no longer used removed", swept) end
     if not indexOk then status = status .. " " .. tr("(could not save the index - the next update rebuilds everything)") end
-    return status, true, shown
+    if indexOk then P.builtAll() end
+    return status, true, shown, {sound = sound, part = part ~= nil, built = rebuilt + removed + placed, quiet = quiet}
 end
 
-local function start(ids, full)
+local function start(ids, full, token)
     require("editor/mage/modules/Building").hold(true)
     C.holdMaterials(true)
-    mr.held = {list = {}, map = {}}
-    job     = {k = 0, n = 0, phase = 1, stop = 0.0, statics = {}, ready = {}, fresh = 0, one = false, flushAt = os.clock() + mr.flushEvery}
-    job.co  = coroutine.create(function() return xpcall(run, debug.traceback, ids, full) end)
+    mr.held                           = {list = {}, map = {}}
+    mr.revs                           = {}
+    job                               = C.jobStart(run, ids, full, false, token)
+    job.phase, job.statics, job.ready = 1, {}, {}
+    job.fresh, job.one                = 0, false
+    job.flushAt, job.gcAt             = os.clock() + mr.flushEvery, collectgarbage("count") + mr.gcRoom
+    job.mem                           = collectgarbage("count")
 end
 
 local function step(budget)
-    job.stop                         = os.clock() + budget
-    local _, ok, status, done, shown = coroutine.resume(job.co)
-    if coroutine.status(job.co) ~= "dead" then return false end
-    job, mr.held = nil, nil
+    local fin, ok, status, done, shown, how = C.jobStep(job, budget)
+    if not fin then
+        if collectgarbage("count") > job.gcAt then
+            collectgarbage("collect")
+            job.gcAt = collectgarbage("count") + mr.gcRoom
+        end
+        return false
+    end
+    local grew            = collectgarbage("count") - job.mem
+    job, mr.held, mr.revs = nil, nil, nil
     C.holdMaterials(false)
     require("editor/mage/modules/Building").hold(false)
+    if grew > mr.gcSmall or not (ok and how and how.part) then collectgarbage("collect") end
     if not ok then error(status, 0) end
-    return true, status, done, shown
+    return true, status, done, shown, how
 end
 
 local function abort()
     if not job then return end
-    job, mr.held = nil, nil
+    job, mr.held, mr.revs = nil, nil, nil
     C.holdMaterials(false)
     require("editor/mage/modules/Building").hold(false)
 end
@@ -1724,8 +2578,19 @@ end
 local function update(ids, full)
     start(ids, full)
     while true do
-        local fin, status, done, shown = step(math.huge)
-        if fin then return status, done, shown end
+        local fin, status, done, shown, how = step(math.huge)
+        if fin then return status, done, shown, how end
+    end
+end
+
+local function pending(ids)
+    local probe = C.jobStart(run, ids, false, true)
+    while true do
+        local fin, ok, report = C.jobStep(probe, math.huge)
+        if fin then
+            if not ok then error(report, 0) end
+            return report
+        end
     end
 end
 
@@ -1738,10 +2603,89 @@ end
 -- PUBLIC API
 -- =============================================================================
 
-M.budget         = 0.25
-M.update         = update
+M.budget  = 0.25
+M.update  = update
+M.pending = pending
+
+function M.sigDump(ids, diff)
+    local all, seen = {}, {}
+    for _, list in ipairs({ids or {}, Store.list()}) do
+        for _, id in ipairs(list) do
+            if not seen[id] then
+                seen[id]      = true
+                all[#all + 1] = id
+            end
+        end
+    end
+    P.autoFresh()
+    local now = {units = {}, parks = {}}
+    for _, road in ipairs(P.collectUnits(all).paths) do
+        local u = {source = road.source, cell = cellOf(road), fields = {auto = P.autoSig(road)}}
+        for k, v in pairs(road) do
+            if not sigSkip[k] then u.fields[tostring(k)] = sigText(v) end
+        end
+        now.units[tostring(road.persistentId or road.name or road.id)] = u
+    end
+    for id, e in pairs(mr.parks) do
+        local list = {}
+        for _, k in ipairs(e.list) do list[#list + 1] = string.format("%.6f,%.6f,%.6f:%.6f", k.o.x, k.o.y, k.o.z, k.w) end
+        local obj = Store.find(id)
+        now.parks[tostring(obj and C.objField(obj, "persistentId") or id)] = table.concat(list, "|")
+    end
+    local keep = "/mage_sig_keep.json"
+    if not diff then
+        jsonWriteFile(keep, now, false)
+        return keep, tableSize(now.units)
+    end
+    local was = jsonReadFile(keep)
+    if type(was) ~= "table" or type(was.units) ~= "table" then return nil, 0 end
+    local out, n = {units = {}, parks = {}, only = {}}, 0
+    local function cut(a, b)
+        local i = 1
+        while i <= #a and i <= #b and a:byte(i) == b:byte(i) do i = i + 1 end
+        return {at = i, wasLen = #a, nowLen = #b, was = a:sub(math.max(1, i - 200), i + 400), now = b:sub(math.max(1, i - 200), i + 400)}
+    end
+    for key, u in pairs(now.units) do
+        local o = was.units[key]
+        if type(o) ~= "table" then
+            out.only[#out.only + 1] = "now: " .. key
+        else
+            local d = {}
+            for k, v in pairs(u.fields) do
+                if o.fields[k] ~= v then d[k] = cut(tostring(o.fields[k] or ""), v) end
+            end
+            for k, v in pairs(o.fields) do
+                if u.fields[k] == nil then d[k] = cut(tostring(v), "") end
+            end
+            if next(d) then
+                out.units[key] = {cell = u.cell, source = u.source, fields = d}
+                n              = n + 1
+            end
+        end
+    end
+    for key in pairs(was.units) do
+        if not now.units[key] then out.only[#out.only + 1] = "kept: " .. key end
+    end
+    for key, v in pairs(now.parks) do
+        if was.parks[key] ~= v then out.parks[key] = {was = was.parks[key], now = v} end
+    end
+    jsonWriteFile("/mage_sig_diff.json", out, true)
+    return "/mage_sig_diff.json", n
+end
+
+local function ground()
+    return table.concat(Gr.coarse(mr.inc and mr.inc.ext), ",")
+end
+
+local function settled(from)
+    if mr.inc and mr.inc.mark == from then mr.inc.mark = Store.changes() end
+end
+
 M.start          = start
+M.ground         = ground
+M.settled        = settled
 M.step           = step
+M.sweep          = mr.sweepOwed
 M.progress       = progress
 M.abort          = abort
 M.bake           = bake

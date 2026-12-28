@@ -402,6 +402,14 @@
         [3.22, 0.8]
       ]
     },
+    "it_concrete_roadside_walls": {
+      "src": "/levels/italy/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/it_concrete_roadside_walls/it_concrete_roadside_walls_d.dds",
+      "sizes": [
+        [1.55, 1.55],
+        [2.6, 2.6]
+      ]
+    },
     "italy_bld_big_beveled_bricks": {
       "src": "/art/main.materials.json",
       "sizes": [
@@ -803,6 +811,391 @@
       "img": "/assets/materials/tileable/wood/wood_rough/t_wood_rough_b.color.png",
       "sizes": [
         [2.93, 0.73, 90]
+      ]
+    },
+    "cladding_rectangular": {
+      "src": "/levels/hirochi_raceway/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/baked_props/cladding_rectangular/cladding_rectangular_d.dds",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "m_corrugated_tin_v1": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/metal/m_corrugated_tin_v1/t_corrugated_tin_v1_b.color.png",
+      "sizes": [
+        [1.17, 1.0]
+      ]
+    },
+    "m_corrugated_tin_v2": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/metal/m_corrugated_tin_v2/t_corrugated_tin_v2_b.color.png",
+      "sizes": [
+        [1.17, 1.0]
+      ]
+    },
+    "m_corrugated_tin_v3": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/metal/m_corrugated_tin_v3/t_corrugated_tin_v3_b.color.png",
+      "sizes": [
+        [1.17, 1.0]
+      ]
+    },
+    "m_metal_wall_corrugated": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/metal/m_metal_wall_corrugate/t_metal_wall_corrugated_b.color.png",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "si_corrugated_tin_V1": {
+      "src": "/levels/small_island/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/baked_props/si_corrugated_tin_V1/si_corrugated_tin_V1_d.dds",
+      "sizes": [
+        [1.17, 1.0]
+      ]
+    },
+    "si_corrugated_tin_V2": {
+      "src": "/levels/small_island/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/baked_props/si_corrugated_tin_V2/si_corrugated_tin_V2_d.dds",
+      "sizes": [
+        [1.17, 1.0]
+      ]
+    },
+    "si_corrugated_tin_V3": {
+      "src": "/levels/small_island/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/baked_props/si_corrugated_tin_V3/si_corrugated_tin_V3_d.dds",
+      "sizes": [
+        [1.17, 1.0]
+      ]
+    },
+    "si_wood_wall": {
+      "src": "/levels/small_island/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/wood/m_wood_wall/si_wood_wall_d.dds",
+      "sizes": [
+        [2.02, 2.01]
+      ]
+    },
+    "ut_bld_shed_overlappingwood": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/wood/ut_bld_shed_overlappingwood/ut_bld_shed_overlappingwood_d.dds",
+      "sizes": [
+        [2.23, 2.23]
+      ]
+    },
+    "utah_shed_bld_wood_rough": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/breakup/ut_bld_shed_overlappingwood/ut_bld_woodrough_d.dds",
+      "sizes": [
+        [2.23, 2.23]
+      ]
+    },
+    "wood_planks": {
+      "src": "/levels/hirochi_raceway/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/wood/wood_planks/wood_planks_d.dds",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "asphalt_roof": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/roofing/asphalt_roof/t_asphalt_roof_b.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "eca_bld_brick_red": {
+      "src": "/levels/Utah/art/shapes/buildings/eca/main.materials.json",
+      "img": "/assets/materials/tileable/brick/eca_bld_brick_red/eca_bld_brick_01_red_d.dds",
+      "sizes": [
+        [2.5, 2.5]
+      ]
+    },
+    "ind_bricks_02": {
+      "src": "/levels/Industrial/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/ind_bricks_02/ind_bricks_02_d.color.png",
+      "sizes": [
+        [2.5, 2.5]
+      ]
+    },
+    "italy_bld_roof_tiles": {
+      "src": "/art/main.materials.json",
+      "img": "/assets/materials/tileable/roofing/t_italy_bld_roof_tiles/t_italy_bld_roof_tiles_b.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "jri_long_bricks": {
+      "src": "/levels/jungle_rock_island/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/brick/jri_long_bricks/jri_long_bricks_d.color.png",
+      "sizes": [
+        [2.5, 2.5]
+      ]
+    },
+    "jri_stone_wall": {
+      "src": "/levels/jungle_rock_island/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/stone/jri_stone_wall/jri_stone_wall_d.color.png",
+      "sizes": [
+        [3.0, 3.0]
+      ]
+    },
+    "m_plywood_new": {
+      "src": "/levels/johnson_valley/art/shapes/building/main.materials.json",
+      "img": "/assets/materials/tileable/wood/m_plywood_new/t_plywood_new_d.color.png",
+      "sizes": [
+        [2.4, 2.4]
+      ]
+    },
+    "m_stonebrick_mixed_01": {
+      "src": "/art/shapes/objects/m_stonebrick_mixed_01/main.materials.json",
+      "img": "/assets/materials/tileable/stone/m_stonebrick_mixed_01/t_stonebrick_mixed_01_b.color.png",
+      "sizes": [
+        [3.0, 3.0]
+      ]
+    },
+    "rooftiles": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/roofing/t_slate_rooftiles_01/t_slate_rooftiles_01_b.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "si_metal_roof": {
+      "src": "/art/shapes/objects/main.materials.json",
+      "img": "/assets/materials/tileable/metal/m_si_metal_roof/t_si_metal_roof_b.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "si_roof_shingles_moss": {
+      "src": "/levels/driver_training/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/baked_props/SI_roof_shingles_moss/si_roof_shingles_moss_d.color.png",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "utah_roof_shingles": {
+      "src": "/levels/Utah/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/baked_props/utah_roof_shingles/utah_roof_shingles_d.dds",
+      "sizes": [
+        [2.0, 2.0]
+      ]
+    },
+    "balustrades1": {
+      "src": "/levels/automation_test_track/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/trim/metal/balustrades1/t_balustrades_01_b.color.png",
+      "cell": [0, 0, 1, 0.225],
+      "sizes": [
+        [2.2, 0.5]
+      ]
+    },
+    "concrete_insitu": {
+      "src": "/levels/hirochi_raceway/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/concrete_insitu/concrete_insitu_d.dds",
+      "sizes": [
+        [4.0, 4.0]
+      ]
+    },
+    "ind_concrete_eroded": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/tileable/concrete/ind_concrete_eroded/t_ind_concrete_eroded_b.color.png",
+      "sizes": [
+        [2.5, 2.5]
+      ]
+    },
+    "road_concrete": {
+      "src": "/levels/west_coast_usa/art/shapes/roads/main.materials.json",
+      "img": "/assets/materials/decalroad/concrete/decalroad_concrete/t_highway_concrete_b.color.png",
+      "group": "roads",
+      "sizes": [
+        [7.39, 7.39]
+      ]
+    },
+    "road_asphalt": {
+      "src": "/levels/west_coast_usa/art/shapes/roads/main.materials.json",
+      "img": "/assets/materials/decalroad/asphalt/road_rubber_sticky/t_road_asphalt1_b.color.png",
+      "group": "roads",
+      "sizes": [
+        [12.07, 12.07]
+      ]
+    },
+    "street_lines1": {
+      "src": "/levels/west_coast_usa/art/shapes/roads/main.materials.json",
+      "img": "/assets/materials/trim/road/street_lines1/t_street_lines1_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [7.45, 0.16]
+      ]
+    },
+    "tunnel_ceiling": {
+      "mat": "tunnel",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/trim/concrete/tunnel/t_tunnel_b.color.png",
+      "cell": [0, 0, 1, 0.42],
+      "sizes": [
+        [10.32, 4.34]
+      ]
+    },
+    "m_line_white": {
+      "src": "/art/shapes/common/decalroads/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white/t_line_white_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.2, 6.0]
+      ]
+    },
+    "m_line_yellow": {
+      "src": "/art/shapes/common/decalroads/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white/t_line_white_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.2, 6.0]
+      ]
+    },
+    "m_line_white_discontinue": {
+      "src": "/art/shapes/common/decalroads/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white_discontinue/t_line_white_discontinue_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.2, 8.0]
+      ]
+    },
+    "m_line_yellow_discontinue": {
+      "src": "/art/shapes/common/decalroads/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white_discontinue/t_line_white_discontinue_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.2, 8.0]
+      ]
+    },
+    "line_dashed_short": {
+      "src": "/art/shapes/common/decalroads/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white_dashed/t_line_white_dashed_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.2, 12.0]
+      ]
+    },
+    "m_line_yellow_double": {
+      "src": "/art/shapes/common/decalroads/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_yellow_double/t_line_yellow_double_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.4, 6.4]
+      ]
+    },
+    "m_line_yellow_double_discontinue": {
+      "src": "/art/shapes/common/decalroads/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_yellow_double_discontinue/t_line_yellow_double_discontinue_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.4, 6.4]
+      ]
+    },
+    "line_white_damage_01": {
+      "src": "/levels/east_coast_usa/art/road/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white_damage_01/t_line_white_damaged_01_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.2, 6.4]
+      ]
+    },
+    "line_white_damage_02": {
+      "src": "/levels/east_coast_usa/art/road/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white_damage_02/t_line_white_damaged_02_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.2, 6.4]
+      ]
+    },
+    "line_yellow_damage_01": {
+      "src": "/levels/east_coast_usa/art/road/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white_damage_01/t_line_white_damaged_01_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.2, 8.0]
+      ]
+    },
+    "line_yellow_damage_02": {
+      "src": "/levels/east_coast_usa/art/road/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white_damage_02/t_line_white_damaged_02_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.2, 8.0]
+      ]
+    },
+    "italy_road_markings_line_thin": {
+      "src": "/levels/italy/art/road/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white/t_line_white_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.15, 4.0]
+      ]
+    },
+    "italy_road_markings_line_thin_yellow": {
+      "src": "/levels/italy/art/road/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white/t_line_white_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.15, 4.0]
+      ]
+    },
+    "italy_road_markings_center_line_broken_white": {
+      "src": "/levels/italy/art/road/main.materials.json",
+      "img": "/assets/materials/decalroad/lines/line_white_dashed/t_line_white_dashed_b.color.png",
+      "group": "lines",
+      "sizes": [
+        [0.15, 6.0]
+      ]
+    },
+    "gasstation_tyrannos": {
+      "mat": "m_gasstation_tyrannos",
+      "src": "/levels/west_coast_usa/art/shapes/buildings/main.materials.json",
+      "img": "/assets/materials/billboard_label/m_gasstation_tyrannos/t_gasstation_tyrannos_b.color.png",
+      "cell": [0.03, 0.731, 0.97, 0.957],
+      "sizes": [
+        [3.83, 1.0]
+      ]
+    },
+    "metal_trim_01": {
+      "mat": "m_metal_trim_01",
+      "src": "/art/shapes/garage_and_dealership/garage/main.materials.json",
+      "img": "/assets/materials/trim/metal/m_metal_trim_01/t_garage_metal_trim_b.color.png",
+      "group": "parts",
+      "sizes": [
+        [8.0, 1.0]
+      ]
+    },
+    "plastic_trim": {
+      "mat": "m_plastic_trim",
+      "src": "/art/shapes/garage_and_dealership/main.materials.json",
+      "img": "/assets/materials/trim/plastic/m_plastic_trim/t_plastic_trim_01_b.color.png",
+      "group": "parts",
+      "sizes": [
+        [4.0, 1.0]
+      ]
+    },
+    "vertcolor_glow": {
+      "src": "/art/shapes/objects/main.materials.json",
+      "group": "parts",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "eca_genericsigns": {
+      "src": "/art/shapes/garage_and_dealership/Clutter/main.materials.json",
+      "img": "/assets/materials/billboard_label/eca_genericsigns/t_eca_genericsigns_b.color.png",
+      "group": "parts",
+      "sizes": [
+        [1.0, 1.0]
+      ]
+    },
+    "clutter_commercial": {
+      "src": "/art/shapes/objects/main.materials.json",
+      "img": "/assets/materials/baked_props/clutter_commercial/clutter_commercial_b.color.png",
+      "group": "parts",
+      "sizes": [
+        [1.0, 1.0]
       ]
     }
   }

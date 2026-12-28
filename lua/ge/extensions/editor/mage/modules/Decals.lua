@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - decal paths, junctions and traffic islands
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -32,6 +32,8 @@ local smoothPath       = G.smoothPath
 local terrainZ         = G.terrainZ
 local walkMaterialName = G.walkMaterialName
 local mr               = G.mr
+
+local hookCos = math.cos(math.rad(8.0))
 
 -- =============================================================================
 -- ISLANDS
@@ -759,7 +761,7 @@ local function extractIslands(roads)
     for _, rd in ipairs(roads) do
         local maxW = 0.0
         for _, w in ipairs(rd.widths) do if w > maxW then maxW = w end end
-        if maxW < island.maxMarkerWidth and #rd.points >= 2 then
+        if ((maxW < island.maxMarkerWidth and rd.drawn ~= "walk") or rd.drawn == "island") and #rd.points >= 2 then
             thin[#thin + 1] = rd
         else
             thick[#thick + 1] = rd
@@ -809,7 +811,8 @@ local function extractIslands(roads)
             if not closed then
                 for _, c in ipairs(chain) do leftovers[#leftovers + 1] = thin[c.i] end
             else
-                local pts = {}
+                local pts   = {}
+                local sharp = thin[chain[1].i].corner == "sharp"
                 for _, c in ipairs(chain) do
                     local seq = {}
                     local src = thin[c.i].points
@@ -818,7 +821,7 @@ local function extractIslands(roads)
                     else
                         for k = 1, #src do seq[k] = src[k] end
                     end
-                    if island.smoothing and #seq >= 3 then
+                    if island.smoothing and #seq >= 3 and not sharp then
                         seq = smoothPath(seq, smoothing.segLen)
                     end
                     local from = 1
@@ -834,7 +837,7 @@ local function extractIslands(roads)
                 while #pts > 3 and near(pts[#pts], pts[1]) do table.remove(pts) end
 
                 local dims = thin[chain[1].i].curbDims
-                if island.roundCorners and #pts >= 3 then
+                if island.roundCorners and #pts >= 3 and not sharp then
                     pts = roundRing(pts, dims and dims.corner or island.cornerRadius,
                                                island.cornerMinTurnDeg)
                 end
@@ -847,7 +850,7 @@ local function extractIslands(roads)
                     local srcIds = {}
                     for _, c in ipairs(chain) do srcIds[#srcIds + 1] = thin[c.i].id end
                     islands[#islands + 1] = {
-                        id          = base.id, name = base.name, persistentId = base.persistentId,
+                        id          = base.id, name = base.name, persistentId = base.persistentId, seed = base.seed,
                         srcIds      = srcIds,
                         ring        = pts, area = area, parts = #chain,
                         curb        = base.curb, walk = base.walk,
@@ -1239,6 +1242,31 @@ local function solveJunction(ptsA, wsA, ptsB, wsB)
     return nil, last
 end
 
+local function closeEnds(pos, tol)
+    local grid, out = {}, {}
+    local function cell(p) return math.floor(p.x / tol), math.floor(p.y / tol) end
+    for i, p in ipairs(pos) do
+        local cx, cy = cell(p)
+        local k      = cx .. ":" .. cy
+        grid[k]      = grid[k] or {}
+        grid[k][#grid[k] + 1] = i
+    end
+    for i, p in ipairs(pos) do
+        local cx, cy = cell(p)
+        local list   = {}
+        for dx = -1, 1 do
+            for dy = -1, 1 do
+                for _, j in ipairs(grid[(cx + dx) .. ":" .. (cy + dy)] or {}) do
+                    if j > i and math.sqrt((p.x - pos[j].x) ^ 2 + (p.y - pos[j].y) ^ 2) <= tol then list[#list + 1] = j end
+                end
+            end
+        end
+        table.sort(list)
+        out[i] = list
+    end
+    return out
+end
+
 local function clusterEndpoints(endpoints, tol)
     local n      = #endpoints
     local parent = {}
@@ -1246,8 +1274,11 @@ local function clusterEndpoints(endpoints, tol)
 
     local function find(a) return C.rootOf(parent, a) end
 
+    local pos = {}
+    for i, e in ipairs(endpoints) do pos[i] = e.pos end
+    local near = closeEnds(pos, tol)
     for i = 1, n do
-        for j = i + 1, n do
+        for _, j in ipairs(near[i]) do
             if (endpoints[i].pos - endpoints[j].pos):length() <= tol then
                 local ra, rb = find(i), find(j)
                 if ra ~= rb then parent[rb] = ra end
@@ -1359,12 +1390,14 @@ local function markJoinedEnds(roads)
         end
     end
 
+    local pos = {}
+    for i, e in ipairs(ends) do pos[i] = e.p end
+    local near   = closeEnds(pos, paths.capTol)
     local marked = 0
     for i = 1, #ends do
-        for j = i + 1, #ends do
+        for _, j in ipairs(near[i]) do
             local a, b = ends[i], ends[j]
-            if a.rd ~= b.rd
-                  and math.sqrt((a.p.x - b.p.x) ^ 2 + (a.p.y - b.p.y) ^ 2) <= paths.capTol then
+            if a.rd ~= b.rd then
                 for _, e in ipairs({a, b}) do
                     if not e.rd[e.key] then
                         e.rd[e.key] = true
@@ -1413,17 +1446,19 @@ local function flushHairpinTips(roads)
 
     local done, handled, pairs_ = {}, 0, {}
     local function key(rd, e) return tostring(rd.id) .. ":" .. tostring(e) end
+    local pos = {}
+    for i, it in ipairs(ends) do pos[i] = it.e and it.rd.points[#it.rd.points] or it.rd.points[1] end
+    local near = closeEnds(pos, paths.capTol)
 
     for i = 1, #ends do
         local rdI, eI = ends[i].rd, ends[i].e
         if not done[key(rdI, eI)] then
-            for j = i + 1, #ends do
+            for _, j in ipairs(near[i]) do
                 local rdJ, eJ = ends[j].rd, ends[j].e
                 if rdI ~= rdJ and not done[key(rdJ, eJ)] then
                     local pI, dI = endInfo(rdI, eI)
                     local pJ, dJ = endInfo(rdJ, eJ)
-                    if pI and pJ
-                          and math.sqrt((pI.x - pJ.x) ^ 2 + (pI.y - pJ.y) ^ 2) <= paths.capTol then
+                    if pI and pJ then
                         local cosv = clamp(dI.x * -dJ.x + dI.y * -dJ.y, -1.0, 1.0)
                         local turn = math.deg(math.acos(cosv))
                         if turn > fillet.maxCornerDeg then
@@ -1480,6 +1515,214 @@ local function flushHairpinTips(roads)
     return handled, pairs_
 end
 
+local function onGround(pts)
+    local out = {}
+    for i, q in ipairs(pts) do
+        local h = core_terrain.getTerrainHeight(vec3(q.x, q.y, 0))
+        out[i]  = vec3(q.x, q.y, h or q.z)
+    end
+    return out
+end
+
+local function endsOf(prepared)
+    local endpoints = {}
+    for i, p in ipairs(prepared) do
+        if #p.pts < 3 or (p.pts[1] - p.pts[#p.pts]):length() >= paths.loopTol then
+            endpoints[#endpoints + 1] = {road = i, e = 0, pos = p.pts[1]}
+            endpoints[#endpoints + 1] = {road = i, e = 1, pos = p.pts[#p.pts]}
+        end
+    end
+    return endpoints
+end
+
+local function flareEnd(low, e, high, he, level)
+    local pts, ws = oriented(low, e)
+    local hp, hw  = oriented(high, he)
+    local n       = #pts
+    local d       = dirAtEnd(pts, fillet.tangentProbe)
+    if d:dot(dirAtEnd(hp, fillet.tangentProbe)) > -decal.flareCos then return end
+    low.straight  = low.straight or {}
+    high.straight = high.straight or {}
+    low.straight[e]   = true
+    high.straight[he] = true
+    local gap = hp[#hp] - pts[n]
+    if math.abs(gap.x * d.x + gap.y * d.y) > decal.flareGap then return end
+    d        = dirAtEnd(hp, decal.flareProbe) * -1.0
+    local nh = #high.pts
+    local ht = high.src.sectionTangents or {}
+    for i = 1, nh do ht[i] = ht[i] or false end
+    ht[(he == 1) and nh or 1] = (he == 1) and d * -1.0 or d
+    high.src.sectionTangents = ht
+    high.square              = high.square or {}
+    high.square[#high.square + 1] = {at = hp[#hp], dir = d, reach = decal.flareMin}
+    local lift = {reach = 0.0}
+    if not level then
+        local rise = math.abs(hp[#hp].z - terrainZ(hp[#hp].x, hp[#hp].y, hp[#hp].z))
+        lift       = {at = hp[#hp], dir = d, z = hp[#hp].z, reach = math.max(decal.flareHold, rise / decal.flareSlope)}
+        low.lift   = low.lift or {}
+        low.lift[#low.lift + 1] = lift
+        low.src.lifts = low.lift
+    end
+    if low.src.sharpAt or low.src.corner == "sharp" then return end
+    local nrm   = vec3(-d.y, d.x, 0.0)
+    local o     = gap.x * nrm.x + gap.y * nrm.y
+    local hwA   = ws[n] * 0.5
+    local hwB   = hw[#hw] * 0.5
+    local plus  = o + hwB - hwA
+    local minus = hwB - hwA - o
+    local L     = math.max(math.abs(plus), math.abs(minus))
+    if L < decal.flareMin or L > decal.flareMax or polylineLength(pts) < 2.0 * L + decal.flareHold then return end
+    lift.reach          = math.max(lift.reach, L + decal.flareHold)
+    local shift, grow   = (plus - minus) * 0.5, plus + minus
+    local np, nw, nt, s = {}, {}, {}, 0.0
+    local cut           = false
+    local had           = low.src.sectionTangents or {}
+    local along         = (e == 1) and d or d * -1.0
+    local function was(i) return had[(e == 1) and i or n + 1 - i] or false end
+    for i = n, 1, -1 do
+        if i < n then s = s + (pts[i + 1] - pts[i]):length() end
+        if s < L then
+            local f = 1.0 - s / L
+            np[#np + 1] = pts[i] + nrm * (shift * f)
+            nw[#nw + 1] = ws[i] + grow * f
+            nt[#nt + 1] = along
+        else
+            if not cut then
+                cut = true
+                if s - L > decal.flareMin then
+                    local t = (s - L) / (pts[i + 1] - pts[i]):length()
+                    np[#np + 1] = pts[i] + (pts[i + 1] - pts[i]) * t
+                    nw[#nw + 1] = ws[i] + (ws[i + 1] - ws[i]) * t
+                    nt[#nt + 1] = along
+                end
+            end
+            np[#np + 1] = pts[i]
+            nw[#nw + 1] = ws[i]
+            nt[#nt + 1] = (s < L + decal.flareHold) and along or was(i)
+        end
+    end
+    local m          = #np
+    local op, ow, ot = {}, {}, {}
+    for i = 1, m do
+        local k = (e == 1) and m + 1 - i or i
+        op[i], ow[i], ot[i] = np[k], nw[k], nt[k]
+    end
+    low.pts, low.ws                = op, ow
+    low.src.points, low.src.widths = op, ow
+    low.src.sectionTangents        = ot
+    low.square                     = low.square or {}
+    low.square[#low.square + 1]    = {at = pts[n] + nrm * shift, dir = d, reach = L + decal.flareHold}
+end
+
+local function flareHands(prepared)
+    local ends = endsOf(prepared)
+    for _, a in ipairs(ends) do
+        local ra = prepared[a.road]
+        if ra.src.made and ra.src.source ~= "meshroad" and not ra.src.overObjects and not (ra.straight and ra.straight[a.e]) then
+            local pts, ws  = oriented(ra, a.e)
+            local d        = dirAtEnd(pts, fillet.tangentProbe)
+            local best, to = decal.flareGap, nil
+            for _, b in ipairs(ends) do
+                local rb = prepared[b.road]
+                if b.road ~= a.road and not rb.src.made and rb.src.source ~= "meshroad" and rb.src.profile == ra.src.profile and not (rb.straight and rb.straight[b.e]) then
+                    local gap = b.pos - a.pos
+                    if math.abs(gap.x) + math.abs(gap.y) < decal.flareMax + decal.flareGap then
+                        local hp, hw = oriented(rb, b.e)
+                        local along  = math.abs(gap.x * d.x + gap.y * d.y)
+                        local side   = math.abs(gap.y * d.x - gap.x * d.y)
+                        if along < best and side < (ws[#ws] + hw[#hw]) * 0.5 and d:dot(dirAtEnd(hp, fillet.tangentProbe)) < -decal.flareCos then best, to = along, b end
+                    end
+                end
+            end
+            if to then
+                flareEnd(ra, a.e, prepared[to.road], to.e, not prepared[to.road].src.overObjects)
+            else
+                for _, rb in ipairs(prepared) do
+                    if rb ~= ra and not rb.src.made and rb.src.source ~= "meshroad" and rb.src.profile == ra.src.profile then
+                        for i = 1, #rb.pts - 1 do
+                            local p, q   = rb.pts[i], rb.pts[i + 1]
+                            local sx, sy = q.x - p.x, q.y - p.y
+                            local len2   = sx * sx + sy * sy
+                            local t      = (len2 > 1e-12) and math.max(0.0, math.min(1.0, ((a.pos.x - p.x) * sx + (a.pos.y - p.y) * sy) / len2)) or 0.0
+                            local dx, dy = a.pos.x - (p.x + sx * t), a.pos.y - (p.y + sy * t)
+                            if math.sqrt(dx * dx + dy * dy) < (rb.ws[i] + (rb.ws[i + 1] - rb.ws[i]) * t) * 0.5 + decal.flareGap * 0.1 then
+                                ra.straight      = ra.straight or {}
+                                ra.straight[a.e] = true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function unhook(pts, ws, other, k)
+    local n = #pts
+    if n < 3 or math.abs(ws[n] - other) < 1e-3 then return pts, ws end
+    local d, last = pts[n - 1] - pts[n - 2], pts[n] - pts[n - 1]
+    d, last       = vec3(d.x, d.y, 0), vec3(last.x, last.y, 0)
+    local a, b    = d:length(), last:length()
+    if a < 1e-6 or b < 1e-6 or b > ws[n] / 2.0 or d:dot(last) / (a * b) > hookCos then return pts, ws end
+    local np, nw = {}, {}
+    for i = 1, n - 1 do np[i], nw[i] = pts[i], ws[i] end
+    local q = pts[n - 1] + d / a * (b + k * (ws[n] + other) / 2.0)
+    np[n], nw[n] = vec3(q.x, q.y, pts[n].z), ws[n]
+    return np, nw
+end
+
+local function reversed(pts, ws)
+    local rp, rw = {}, {}
+    for i = #pts, 1, -1 do rp[#rp + 1], rw[#rw + 1] = pts[i], ws[i] end
+    return rp, rw
+end
+
+local function madeEnd(src)
+    local e = src.props and src.props.ends
+    return e and ((e == "flat") and "flat" or "auto") or nil
+end
+
+local sharpCos = math.cos(math.rad(10.0))
+
+local function allSharp(chain, prepared)
+    for _, node in ipairs(chain) do
+        local props = prepared[node.road].src.props
+        if not (props and props.bend == "sharp") then return false end
+    end
+    return true
+end
+
+local function sharpChain(chain, prepared, isCycle)
+    local P, W, H = {}, {}, {}
+    local function turn(a, b, c)
+        local d1, d2 = C.flat(b - a), C.flat(c - b)
+        if d1:length() < 1e-6 or d2:length() < 1e-6 then return false end
+        return d1:normalized():dot(d2:normalized()) < sharpCos
+    end
+    for _, node in ipairs(chain) do
+        local rd = prepared[node.road].src
+        local n  = #rd.points
+        local at = #P
+        for k = 1, n do
+            local i  = node.rev and n + 1 - k or k
+            local on = rd.corner == "sharp" or (rd.sharpAt ~= nil and rd.sharpAt[i] == true)
+            if k == 1 and at > 0 then
+                P[at] = (P[at] + rd.points[i]) / 2.0
+                H[at] = on or turn(P[at - 1], P[at], rd.points[node.rev and i - 1 or i + 1])
+            else
+                P[#P + 1], W[#W + 1], H[#H + 1] = vec3(rd.points[i]), rd.widths[i], on
+            end
+        end
+    end
+    if isCycle then
+        local mid   = (P[1] + P[#P]) / 2.0
+        P[1], P[#P] = vec3(mid), vec3(mid)
+        H[1]        = H[1] or turn(P[#P - 1], P[1], P[2])
+        H[#P]       = H[1]
+    end
+    return P, W, nil, H
+end
+
 local function mergeJunctions(roads)
     local prepared = {}
     for _, rd in ipairs(roads) do
@@ -1488,20 +1731,16 @@ local function mergeJunctions(roads)
         end
     end
     if #prepared < 2 then return roads end
+    flareHands(prepared)
 
-    local endpoints = {}
-    for i, p in ipairs(prepared) do
-        if #p.pts < 3 or (p.pts[1] - p.pts[#p.pts]):length() >= paths.loopTol then
-            endpoints[#endpoints + 1] = {road = i, e = 0, pos = p.pts[1]}
-            endpoints[#endpoints + 1] = {road = i, e = 1, pos = p.pts[#p.pts]}
-        end
-    end
+    local endpoints = endsOf(prepared)
 
     local partner = {}
     for _, grp in ipairs(clusterEndpoints(endpoints, decal.joinTol)) do
         if #grp == 2 then
             local a, b = endpoints[grp[1]], endpoints[grp[2]]
-            if not (a.road == b.road and a.e == b.e) then
+            local st   = prepared[a.road].straight
+            if not (a.road == b.road and a.e == b.e) and not (st and st[a.e]) then
                 partner[keyOf(a.road, a.e)] = {b.road, b.e}
                 partner[keyOf(b.road, b.e)] = {a.road, a.e}
             end
@@ -1518,9 +1757,24 @@ local function mergeJunctions(roads)
             local r2, e2    = v[1], v[2]
             local ptsA, wsA = oriented(prepared[r], e)
             local ptsB, wsB = oriented(prepared[r2], e2)
-            local rb, rw    = {}, {}
-            for i = #ptsB, 1, -1 do rb[#rb + 1] = ptsB[i]; rw[#rw + 1] = wsB[i] end
-            local sol = solveJunction(ptsA, wsA, rb, rw)
+            local sol
+            if r ~= r2 and prepared[r].src.made and prepared[r2].src.made then
+                for k = 0, 1, 0.25 do
+                    local pa, wa = unhook(ptsA, wsA, wsB[#wsB], k)
+                    local pb, wb = unhook(ptsB, wsB, wsA[#wsA], k)
+                    if pa == ptsA and pb == ptsB then break end
+                    sol = solveJunction(pa, wa, reversed(pb, wb))
+                    if sol and sol.frame then
+                        if e == 0 then pa, wa = reversed(pa, wa) end
+                        if e2 == 0 then pb, wb = reversed(pb, wb) end
+                        prepared[r].pts, prepared[r].ws   = pa, wa
+                        prepared[r2].pts, prepared[r2].ws = pb, wb
+                        break
+                    end
+                    sol = nil
+                end
+            end
+            sol = sol or solveJunction(ptsA, wsA, reversed(ptsB, wsB))
             if sol then
                 local flip = nil
                 if sol.frame then
@@ -1544,7 +1798,10 @@ local function mergeJunctions(roads)
         if #chain == 1 and not isCycle then
             out[#out + 1] = prepared[chain[1].road].src
         else
-            local segs = {}
+            local segs, high, low = {}, false, false
+            for _, node in ipairs(chain) do
+                if prepared[node.road].src.overObjects then high = true else low = true end
+            end
             for _, node in ipairs(chain) do
                 local p       = prepared[node.road]
                 local pts, ws = {}, {}
@@ -1557,12 +1814,14 @@ local function mergeJunctions(roads)
                 local tout = trims[keyOf(node.road, node.rev and 0 or 1)]
                 pts, ws    = trimFromStart(pts, ws, tin and tin.t or 0.0)
                 pts, ws    = trimFromEnd(pts, ws, tout and tout.t or 0.0)
+                if high and low and not p.src.overObjects then pts = onGround(pts) end
                 segs[#segs + 1] = {pts = pts, ws = ws, src = p.src,
                                    scaleOut = tout and tout.scale or 1.0,
                                    frameOut = tout and tout.frame or nil}
             end
 
             local outP, outW, outT = {}, {}, {}
+            local hard             = nil
             for i = 1, #segs[1].pts do
                 outP[i] = segs[1].pts[i]; outW[i] = segs[1].ws[i]; outT[i] = false
             end
@@ -1612,32 +1871,53 @@ local function mergeJunctions(roads)
             end
 
             outP, outW, outT = weldShortSegments(outP, outW, outT, paths.minSpacing, isCycle)
+            if allSharp(chain, prepared) then outP, outW, outT, hard = sharpChain(chain, prepared, isCycle) end
+            for _, node in ipairs(chain) do
+                for _, z in ipairs(prepared[node.road].square or {}) do
+                    for i, q in ipairs(outP) do
+                        if not outT[i] and (q.x - z.at.x) ^ 2 + (q.y - z.at.y) ^ 2 <= (z.reach + 1e-3) ^ 2 then
+                            local a, b = outP[math.max(i - 1, 1)], outP[math.min(i + 1, #outP)]
+                            outT[i]    = ((b.x - a.x) * z.dir.x + (b.y - a.y) * z.dir.y >= 0.0) and z.dir or z.dir * -1.0
+                        end
+                    end
+                end
+            end
 
             local base  = segs[1].src
             local props = base.props
             if props and chain[1].rev and (props.road == "right" or props.road == "left") then
                 props = {road = (props.road == "right") and "left" or "right", flip = props.flip, cross = props.cross, park = props.park}
             end
-            local srcIds = {}
-            local drops  = {}
-            local fixes  = {}
+            local capA, capB = segs[1].src.cap, segs[#segs].src.cap
+            local endA, endB = capA or madeEnd(segs[1].src), capB or madeEnd(segs[#segs].src)
+            local srcIds     = {}
+            local drops      = {}
+            local fixes      = {}
+            local lifts      = {}
+            for _, node in ipairs(chain) do
+                for _, z in ipairs(prepared[node.road].lift or {}) do lifts[#lifts + 1] = z end
+            end
             for _, sg in ipairs(segs) do
                 srcIds[#srcIds + 1] = sg.src.id
                 for _, e in ipairs(sg.src.drops or {}) do drops[#drops + 1] = e end
                 for _, e in ipairs(sg.src.fixes or {}) do fixes[#fixes + 1] = e end
             end
             out[#out + 1] = {
-                id          = base.id, name = base.name, persistentId = base.persistentId,
+                id          = base.id, name = base.name, persistentId = base.persistentId, seed = base.seed,
                 srcIds      = srcIds,
                 points      = outP, widths = outW, sectionTangents = outT,
                 closed      = isCycle,
+                cap         = (not isCycle and capA == capB) and capA or nil,
+                capEnds     = (not isCycle and (capA ~= capB or endA ~= capA or endB ~= capB)) and {endA or false, endB or false} or nil,
+                sharpAt     = hard,
                 curb        = base.curb, walk = base.walk, profile = base.profile,
-                overObjects = base.overObjects,
-                overSurface = base.overSurface,
+                overObjects = high or base.overObjects,
+                overSurface = (not (high and low)) and base.overSurface or nil,
                 curbDims    = base.curbDims,
                 props       = props,
                 drops       = (#drops > 0) and drops or nil,
                 fixes       = (#fixes > 0) and fixes or nil,
+                lifts       = (#lifts > 0) and lifts or nil,
                 merged      = #segs,
             }
         end

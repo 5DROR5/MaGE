@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - edge wall
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -155,9 +155,7 @@ end
 -- BLOCKS
 -- =============================================================================
 
-local function nz(v)
-    return (v:length() > 1e-12) and v:normalized() or v
-end
+local nz = require("editor/mage/core/Common").nz
 
 local function rowAt(stations, dists, tangents, np, sv)
     local j = 1
@@ -177,6 +175,29 @@ local function rowAt(stations, dists, tangents, np, sv)
         s   = sv, su = A.s + (B.s - A.s) * f, up = up, sideR = sR, sideL = sR * -1.0, ch = ch,
         pts = pts, t = nz(tangents[j] + (tangents[j + 1] - tangents[j]) * f),
     }
+end
+
+local function panels(stations, dists, tangents, np, spans, thick, h0, h1, only, sm, band)
+    local nc   = #stations[1].top
+    local cols = {1, nc}
+    if only then cols = {(only == "right") and 1 or nc} end
+    local tile = (h1 - h0) / (band[4] - band[2])
+    for _, c in ipairs(cols) do
+        for _, sp in ipairs(spans) do
+            local a, b = rowAt(stations, dists, tangents, np, sp[1]), rowAt(stations, dists, tangents, np, sp[2])
+            local function mid(r)
+                local out = (c == 1) and r.sideL or r.sideR
+                return r.pts[c] + r.up * r.ch - out * (thick / 2.0), out
+            end
+            local ma, oa = mid(a)
+            local mb     = mid(b)
+            local ua, ub = (sp[1] - dists[1]) / tile, (sp[2] - dists[1]) / tile
+            local q      = {ma + a.up * h0, ma + a.up * h1, mb + b.up * h1, mb + b.up * h0}
+            local uv     = {{ua, 1.0 - band[4]}, {ua, 1.0 - band[2]}, {ub, 1.0 - band[2]}, {ub, 1.0 - band[4]}}
+            emitFace(sm, q, uv, oa)
+            emitFace(sm, q, uv, oa * -1.0)
+        end
+    end
 end
 
 local function earClip(xy)
@@ -299,21 +320,21 @@ local function blockCap(sm, r, h, want)
 end
 
 local function blockFaces(sm, rows, h)
-    local nc = #rows[1].pts
     for k = 1, #rows - 1 do
-        local a, b = rows[k], rows[k + 1]
-        local up   = nz(a.up + b.up)
-        for _, e in ipairs({{1, "sideL", "lift1"}, {nc, "sideR", "liftN"}}) do
-            local c, key, lk = e[1], e[2], e[3]
-            local aob, bob   = a.pts[c], b.pts[c]
-            local aot, bot   = aob + a.up * a[lk], bob + b.up * b[lk]
+        local a, b   = rows[k], rows[k + 1]
+        local na, nb = #a.pts, #b.pts
+        local up     = nz(a.up + b.up)
+        for _, e in ipairs({{1, 1, "sideL", "lift1"}, {na, nb, "sideR", "liftN"}}) do
+            local key, lk  = e[3], e[4]
+            local aob, bob = a.pts[e[1]], b.pts[e[2]]
+            local aot, bot = aob + a.up * a[lk], bob + b.up * b[lk]
             emitFace(sm, {aob, aot, bot, bob},
                      {{curbU(a.su), curbFaceV(a.ch)}, {curbU(a.su), curbFaceV(-h)},
                       {curbU(b.su), curbFaceV(-h)}, {curbU(b.su), curbFaceV(b.ch)}},
                      nz(a[key] + b[key]))
         end
-        local aL, aR = a.pts[1] + a.up * a.lift1, a.pts[nc] + a.up * a.liftN
-        local bL, bR = b.pts[1] + b.up * b.lift1, b.pts[nc] + b.up * b.liftN
+        local aL, aR = a.pts[1] + a.up * a.lift1, a.pts[na] + a.up * a.liftN
+        local bL, bR = b.pts[1] + b.up * b.lift1, b.pts[nb] + b.up * b.liftN
         local wa, wb = (aR - aL):length(), (bR - bL):length()
         emitFace(sm, {aL, aR, bR, bL},
                  {{curbU(a.su), curbFaceV(-h)}, {curbU(a.su), curbFaceV(-h - wa)},
@@ -369,6 +390,7 @@ end
 
 M.knotsFromPieces = knotsFromPieces
 M.build           = build
+M.panels          = panels
 M.buildBlocks     = buildBlocks
 
 return M

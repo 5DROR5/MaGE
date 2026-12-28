@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - my objects: the user's own library of models
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -115,7 +115,7 @@ end
 local function measure(path, o)
     o          = o or {}
     local text = readFile(path)
-    if type(text) ~= "string" then return nil, C.tr("could not read %s", path) end
+    if not text then return nil, C.tr("could not read %s", path) end
     local ok, meshes = pcall(Collada.read, text)
     if not ok or not meshes or #meshes == 0 then return nil, C.tr("could not read %s", path) end
     if o.kind and not holeKind[o.kind] then return placed({file = path}, meshes, o), nil, meshes end
@@ -243,7 +243,7 @@ local function add(path, kind, name, o)
     if not file then return nil, C.tr("could not write %s", dirs[1]) end
     e.file, e.type, e.name, e.noWall = file, kind, name, nil
     if kind == "custom" then e.anchor, e.at, e.hand, e.gap, e.icon = o.anchor, o.at, o.hand, o.gap, o.icon end
-    local done                       = edit(function(d)
+    local done = edit(function(d)
         local keep = {}
         for _, it in ipairs(d.items) do
             if it.file:lower() ~= file:lower() then keep[#keep + 1] = it end
@@ -299,7 +299,7 @@ local function setPlace(path, o)
 end
 
 local function worldShape(id)
-    local obj = id and scenetree.findObjectById(id)
+    local obj = type(id) == "number" and id > 0 and scenetree.findObjectById(id)
     if not obj or obj:getClassName() ~= "TSStatic" then return nil end
     local p = obj:getField("shapeName", 0)
     if type(p) ~= "string" or not p:lower():match("%.dae$") then return nil end
@@ -336,8 +336,8 @@ local function packMats(file, dir, mats, copied)
 end
 
 local function makePack(name, list, keep)
-    local dir  = Modules.packRoot .. name .. "/"
-    local d    = C.readJson(dir .. "pack.json") or {}
+    local dir = Modules.packRoot .. name .. "/"
+    local d   = C.readJson(dir .. "pack.json") or {}
     if type(d.items) ~= "table" then d.items = {} end
     local mats   = C.readJson(dir .. matFile)
     mats         = mats or {}
@@ -355,9 +355,9 @@ local function makePack(name, list, keep)
         if not C.copyFile(e.file, dir .. base) then return nil, C.tr("could not write %s", dir .. base) end
         local q = {}
         for _, k in ipairs(packKeys) do q[k] = e[k] end
-        q.file                 = base
-        made[base:lower()]     = q
-        fresh[#fresh + 1]      = q
+        q.file = base
+        made[base:lower()] = q
+        fresh[#fresh + 1] = q
         packMats(e.file, dir, mats, copied)
     end
     local items = {}

@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - Building Architect trims around a building floor
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -16,40 +16,52 @@ local Trims   = require("editor/mage/core/Trims")
 -- CONSTANTS
 -- =============================================================================
 
-local inset      = 0.02
-local samePos    = 0.3
-local clear      = 0.05
-local minFace    = 0.05
-local minHalf    = 0.075
-local minRise    = 0.3
-local bendDot    = 0.99996
-local bendTol    = 0.005
-local slabArc    = 4
-local faceKeys   = {"right", "left", "start", "end"}
-local propGap    = 0.15
-local mountDepth = 0.1
-local corbelStep = 0.05
-local props      = {"ac", "dish"}
-local arcStep    = 0.25
-local arcMin     = 8
-local seatGap    = 0.01
-local eaveGap    = 0.01
-local eaveSteps  = 6
-local groundTol  = 0.1
-local sunkKinds  = {ac = true, dish = true, flowers = true, awning = true, balcony = true}
-local rules      = {
-    balcony  = {anchor = "windows", at = "under", doors = true},
-    awning   = {anchor = "windows", at = "over", over = Modules.awningOver, drop = 0.3},
-    stairs   = {anchor = "doors", at = "front"},
-    flowers  = {anchor = "windows", at = "under", gap = 0.12, unless = "balcony"},
-    ac       = {anchor = "windows", at = "beside", side = 1, gap = propGap, under = true},
-    dish     = {anchor = "windows", at = "beside", side = -1, gap = 0.02, high = true, mount = true},
-    pots     = {anchor = "edge", at = "on", inward = 0.45},
-    corbel   = {anchor = "slab", at = "under", reach = {0.15, 3.0}},
-    pillar   = {anchor = "slab", at = "under"},
-    roofac   = {anchor = "top", at = "on", share = 0.35},
-    roofdish = {anchor = "top", at = "on", share = 0.65},
-    pipe     = {anchor = "corner", at = "beside", gap = 0.15, clear = 0.1},
+local inset        = 0.02
+local samePos      = 0.3
+local clear        = 0.05
+local minFace      = 0.05
+local minHalf      = 0.075
+local minRise      = 0.3
+local bendDot      = 0.99996
+local bendTol      = 0.005
+local slabArc      = 4
+local faceKeys     = {"right", "left", "start", "end"}
+local propGap      = 0.15
+local pinGap       = 0.03
+local sideGap      = 0.1
+local snapFar      = 0.8
+local railNear     = 1.5
+local railLeast    = 0.3
+local railSink     = 0.05
+local mountDepth   = 0.1
+local floorFrames  = {}
+local corbelStep   = 0.05
+local props        = {"ac", "dish"}
+local ringSeek     = 40
+local ringStep     = 0.5
+local ringKeep     = 1.0
+local ringStraight = 0.9999
+local arcStep      = 0.25
+local arcMin       = 8
+local seatGap      = 0.01
+local eaveGap      = 0.01
+local eaveSteps    = 6
+local groundTol    = 0.1
+local sunkKinds    = {ac = true, dish = true, flowers = true, awning = true, balcony = true}
+local rules        = {
+    balcony   = {anchor = "windows", at = "under", doors = true},
+    awning    = {anchor = "windows", at = "over", over = Modules.awningOver, drop = 0.3},
+    stairs    = {anchor = "doors", at = "front"},
+    flowers   = {anchor = "windows", at = "under", gap = 0.12, unless = "balcony"},
+    ac        = {anchor = "windows", at = "beside", side = 1, gap = propGap, under = true},
+    dish      = {anchor = "windows", at = "beside", side = -1, gap = 0.02, high = true, mount = true},
+    pots      = {anchor = "edge", at = "on", inward = 0.45},
+    corbel    = {anchor = "slab", at = "under", reach = {0.15, 3.0}},
+    pillar    = {anchor = "slab", at = "under"},
+    roofac    = {anchor = "top", at = "on", share = 0.35},
+    roofdish  = {anchor = "top", at = "on", share = 0.65},
+    roofsolar = {anchor = "top", at = "on", share = 0.5},
+    pipe      = {anchor = "corner", at = "beside", gap = 0.15, clear = 0.1},
 }
 
 -- =============================================================================
@@ -68,6 +80,10 @@ local function newFace(pts, tops, inner)
     for k = 2, #P do s[k] = s[k - 1] + C.flat(P[k] - P[k - 1]):length() end
     if s[#s] < minFace then return nil end
     return {pts = P, tops = T, inner = I, s = s, len = s[#s]}
+end
+
+local function keysOf(fs)
+    return fs.keys or faceKeys
 end
 
 local function mid(st, nc)
@@ -89,7 +105,7 @@ local function faces(stations, nc, np, tangents)
     for _, e in ipairs({{"start", 1, 1.0}, {"end", np, -1.0}}) do
         local st = stations[e[2]]
         if st.bot[1] and st.bot[nc] and st.top[1] and st.top[nc] then
-            local ref    = mid(st, nc) + C.horiz(tangents[e[2]]) * e[3]
+            local ref = mid(st, nc) + C.horiz(tangents[e[2]]) * e[3]
             out[e[1]] = newFace({st.bot[1], st.bot[nc]}, {st.top[1].z, st.top[nc].z}, {ref, ref})
         end
     end
@@ -200,7 +216,24 @@ local function cornerT(p, d1, d2, z, sx, sy)
 end
 
 local function corners(fs)
-    local out  = {}
+    local out = {}
+    if fs.keys then
+        local n = #fs.keys
+        local function capOf(k) return fs.name[k] == "start" or fs.name[k] == "end" end
+        for i, nx in ipairs(fs.keys) do
+            local pv   = fs.keys[(i - 2) % n + 1]
+            local a, b = pv, nx
+            if capOf(nx) and not capOf(pv) then a, b = nx, pv end
+            local fa, fb = fs[a], fs[b]
+            local p      = fs.corner[nx]
+            local ea     = (C.flat(fa.pts[1] - p):length() < 1e-3) and 1 or #fa.pts
+            local eb     = (C.flat(fb.pts[1] - p):length() < 1e-3) and 1 or #fb.pts
+            local qa     = fa.pts[(ea == 1) and 2 or #fa.pts - 1]
+            local qb     = fb.pts[(eb == 1) and 2 or #fb.pts - 1]
+            out[#out + 1] = {p = p, top = fb.tops[eb], d1 = C.horiz(qa - p), d2 = C.horiz(qb - p), a = a, b = b, first = eb == 1}
+        end
+        return out
+    end
     local caps = {{fs.start, 1, "start"}, {fs["end"], -1, "end"}}
     for _, cap in ipairs(caps) do
         local f = cap[1]
@@ -211,7 +244,7 @@ local function corners(fs)
                 local top = f.tops[(k == 1) and 1 or #f.tops]
                 if side then
                     local sp      = (cap[2] > 0) and side.pts[2] or side.pts[#side.pts - 1]
-                    out[#out + 1] = {p = p, top = top, d1 = C.horiz(q - p), d2 = C.horiz(sp - p), a = cap[3], b = (k == 1) and "right" or "left"}
+                    out[#out + 1] = {p = p, top = top, d1 = C.horiz(q - p), d2 = C.horiz(sp - p), a = cap[3], b = (k == 1) and "right" or "left", first = cap[3] == "start"}
                 end
             end
         end
@@ -219,21 +252,73 @@ local function corners(fs)
     return out
 end
 
-local function openings(p, fs, all)
+local function slice(f, s0, s1)
+    local P, T, I = {}, {}, {}
+    local function add(v)
+        local p, t, r = at(f, (v > f.len) and (v - f.len) or v)
+        local k       = #P + 1
+        P[k], T[k], I[k] = p, t, r
+    end
+    add(s0)
+    for _, lap in ipairs({0.0, f.len}) do
+        for k = 1, #f.s do
+            local v = f.s[k] + lap
+            if v > s0 + 1e-6 and v < s1 - 1e-6 then add(v) end
+        end
+    end
+    add(s1)
+    return newFace(P, T, I)
+end
+
+local function ringFaces(whole, walls)
+    local marks = {}
+    for _, wl in ipairs(walls) do marks[#marks + 1] = {s = project(whole, wl.p), wl = wl} end
+    table.sort(marks, function(a, b) return a.s < b.s end)
+    local fs = {keys = {}, name = {}, node = {}, corner = {}, from = {}}
+    for i, mk in ipairs(marks) do
+        local nx  = marks[i % #marks + 1]
+        local f   = slice(whole, mk.s, (i == #marks) and (nx.s + whole.len) or nx.s)
+        local key = mk.wl.key
+        if f then
+            if mk.wl.name == "left" or mk.wl.name == "start" then
+                local P, T, I = {}, {}, {}
+                for k = #f.pts, 1, -1 do P[#P + 1], T[#T + 1], I[#I + 1] = f.pts[k], f.tops[k], f.inner[k] end
+                f = newFace(P, T, I)
+            end
+            fs[key] = f
+            fs.keys[#fs.keys + 1] = key
+            fs.name[key], fs.node[key] = mk.wl.name, mk.wl.node
+            fs.corner[key], fs.from[key] = (at(whole, mk.s)), mk.s
+        end
+    end
+    return fs
+end
+
+local function wallOn(fs, s)
+    local best, bs = fs.keys[#fs.keys], -math.huge
+    for _, k in ipairs(fs.keys) do
+        if fs.from[k] <= s + 1e-6 and fs.from[k] > bs then best, bs = k, fs.from[k] end
+    end
+    return best
+end
+
+local function openings(p, fs, all, whole)
     local out = {}
-    for _, k in ipairs(faceKeys) do out[k] = {} end
+    for _, k in ipairs(keysOf(fs)) do out[k] = {} end
     for _, pl in ipairs(p.placed or {}) do
-        local f = fs[pl.face]
+        local face = pl.face
+        if whole and face == "right" then face = wallOn(fs, project(whole, pl.origin)) end
+        local f = fs[face]
         if f and (all or not pl.gone) then
-            local list      = out[pl.face]
+            local list      = out[face]
             list[#list + 1] = {s = project(f, pl.origin), half = (pl.width or pl.row.width) / 2.0, pl = pl}
         end
     end
-    for _, k in ipairs(faceKeys) do table.sort(out[k], function(x, y) return x.s < y.s end) end
+    for _, k in ipairs(keysOf(fs)) do table.sort(out[k], function(x, y) return x.s < y.s end) end
     return out
 end
 
-local function pillar(out, m, f, s, width, under, taken, slot, mod)
+local function pillar(out, m, f, s, width, under, taken, slot, mod, feet)
     local st = slotOf(mod, m, slot)
     if not st then return end
     if st.mv.dae and Modules.model(st.mv.dae) then m, width = Modules.model(st.mv.dae), Modules.size(st.mv.dae) end
@@ -241,28 +326,33 @@ local function pillar(out, m, f, s, width, under, taken, slot, mod)
     local p, _, u, n = frameAt(f, s)
     local t, a       = wallT(m, width, p - n * inset + n * st.away, u, n * -1.0, 0.0, "lo")
     local d          = (a == "x") and "y" or "x"
-    local mid        = vec3(0, 0, 0)
-    for _, ca in ipairs({m.lo[a], m.hi[a]}) do
-        for _, cd in ipairs({m.lo[d], m.hi[d]}) do
+    local mid, foot  = vec3(0, 0, 0), {}
+    for i, ca in ipairs({m.lo[a], m.hi[a]}) do
+        for j, cd in ipairs({m.lo[d], m.hi[d]}) do
             local q    = vec3(0, 0, 0)
             q[a], q[d] = ca, cd
             local w    = t.o + t.x * (q.x - t.pv.x) + t.y * (q.y - t.pv.y)
             if C.inPoly(under[1].poly, w) or C.polyDist(under[1].poly, w) < clear then return end
             mid = mid + w * 0.25
+            foot[(i == 1) and j or (5 - j)] = w
         end
     end
     for _, q in ipairs(taken) do
         if C.flat(q - mid):length() < 2.0 * clear then return end
     end
     taken[#taken + 1] = mid
-    local zb          = under[#under].base
+    local zb, onFloor = under[#under].base, false
     for _, fl in ipairs(under) do
         if C.inPoly(fl.poly, mid) then
-            zb = fl.top
+            zb, onFloor = fl.top, true
             break
         end
     end
     if p.z - zb < minRise then return end
+    if not onFloor then
+        for i, w in ipairs(foot) do foot[i] = vec3(w.x, w.y, zb) end
+        feet[#feet + 1] = foot
+    end
     t.o        = vec3(t.o.x, t.o.y, zb)
     t.pv.z     = m.lo.z
     t.sz       = (p.z - zb) / math.max(1e-6, m.hi.z - m.lo.z)
@@ -282,6 +372,61 @@ end
 local reading = nil
 local legacy  = nil
 
+local function ringFrame(f, walls)
+    local c, n = vec3(0, 0, 0), #f.pts - 1
+    for k = 1, n do c = c + f.pts[k] end
+    c              = c / math.max(1, n)
+    local ax, best = vec3(1, 0, 0), 0.0
+    local dir, run = nil, 0.0
+    for j = 1, (walls and 2 or 1) * n do
+        local k = (j - 1) % n + 1
+        local d = C.flat(f.pts[k + 1] - f.pts[k])
+        local l = d:length()
+        if l > 1e-9 then
+            local u = d / l
+            if walls and dir and u:dot(dir) > ringStraight then
+                run = run + l
+            else
+                dir, run = u, l
+            end
+            if run > best + (walls and 1e-6 or 0.0) then ax, best = dir, run end
+        end
+    end
+    local lo, hi = math.huge, -math.huge
+    for k = 1, n do
+        local a = C.flat(f.pts[k] - c):dot(ax)
+        lo, hi  = math.min(lo, a), math.max(hi, a)
+    end
+    local poly, side = {}, vec3(-ax.y, ax.x, 0)
+    for k = 1, n do poly[k] = f.pts[k] end
+    return {o = c + ax * lo, ax = ax, len = hi - lo, inside = function(q)
+        local first = nil
+        for k = 0, ringSeek do
+            for _, sg in ipairs({1, -1}) do
+                local t = q + side * (sg * k * ringStep)
+                if C.inPoly(poly, t) then
+                    if C.polyDist(poly, t) >= ringKeep then return t end
+                    first = first or t
+                end
+            end
+        end
+        return first or q
+    end}
+end
+
+local function namedFrame(fs)
+    local a, b = nil, nil
+    for _, k in ipairs(fs.keys) do
+        if fs.name[k] == "start" then a = a or fs[k] elseif fs.name[k] == "end" then b = b or fs[k] end
+    end
+    if not (a and b) then return nil end
+    local o  = (a.pts[1] + a.pts[#a.pts]) * 0.5
+    local e  = (b.pts[1] + b.pts[#b.pts]) * 0.5
+    local ax = C.horiz(e - o)
+    if ax:length() < 1e-9 then return nil end
+    return {o = vec3(o.x, o.y, o.z), ax = ax, len = C.flat(e - o):length()}
+end
+
 local function propAt(out, m, f, s, z, key, slot, frame, front)
     local p, _, u, n = frameAt(f, s)
     local from       = #out + 1
@@ -300,7 +445,7 @@ end
 local function pinSpot(fs, pin, half, frame)
     local w                = frame.o + frame.ax * pin.u + vec3(-frame.ax.y, frame.ax.x, 0) * pin.v
     local best, bs, bd, bf = nil, 0.0, math.huge, nil
-    for _, face in ipairs(faceKeys) do
+    for _, face in ipairs(keysOf(fs)) do
         local f = fs[face]
         if f then
             local sf = project(f, w)
@@ -412,7 +557,7 @@ local function folds(f, o)
     end
     local S, Q, U = {}, {}, {}
     local function add(sv)
-        local p, u, n                    = bendAt(f, sv, function(z) return z end)
+        local p, u, n = bendAt(f, sv, function(z) return z end)
         S[#S + 1], Q[#Q + 1], U[#U + 1] = sv, C.flat(p) + n * o, u
     end
     local function back(i, j)
@@ -433,7 +578,7 @@ local function folds(f, o)
         local to, mid = near(S[i])
         local last    = top
         while to and last > i + 2 and S[last] > to do last = last - 1 end
-        local first   = i + 2
+        local first = i + 2
         while to and first < last and S[first + 1] < mid do first = first + 1 end
         for j = to and last or 0, first, -1 do
             local t, u = cross(Q[i], Q[i + 1], Q[j], Q[j + 1])
@@ -526,8 +671,8 @@ local function mitre(sm, f, sOf)
                     for _, cut in ipairs(fo and fo.cuts or {}) do
                         if cut.a < cr.b and cut.b > cr.a then a, b = cut.a, cut.b end
                     end
-                    local sv     = sOf(c.p.x)
-                    c.ga, c.gb   = sv - a, sv - b
+                    local sv   = sOf(c.p.x)
+                    c.ga, c.gb = sv - a, sv - b
                 end
                 for _, piece in ipairs({keep(poly, "ga", -1), keep(poly, "gb", 1)}) do
                     if #piece >= 3 then kept[#kept + 1] = piece end
@@ -601,8 +746,8 @@ local function bend(out, m, W, len, f, s0, s1, zOf, origin)
             local key = round(v.x * 1e5)
             local fr  = seen[key]
             if not fr then
-                local sv  = sOf(v.x)
-                fr        = {bendAt(f, sv, zOf)}
+                local sv = sOf(v.x)
+                fr       = {bendAt(f, sv, zOf)}
                 fr[4]     = sv
                 seen[key] = fr
             end
@@ -644,8 +789,8 @@ local function retexture(sm, mat, su, sv, turn, st)
         if w:length() > 1e-9 then w = w:normalized() end
         if w.z < 0 then w = w * -1.0 end
         for _, q in ipairs(f) do
-            local p      = sm.verts[q.v + 1]
-            local u, v   = Texture.place(p:dot(t), p:dot(w), su, sv, st)
+            local p    = sm.verts[q.v + 1]
+            local u, v = Texture.place(p:dot(t), p:dot(w), su, sv, st)
             uvs[q.u + 1] = turn and {u = v, v = u} or {u = u, v = v}
         end
     end
@@ -700,7 +845,7 @@ local function chordAt(f, sAt, la, lb, o)
     local qb, pb, wb = on(lb)
     local u          = C.horiz(qb - qa)
     if u:length() < 0.5 then return nil end
-    local n   = vec3(u.y, -u.x, 0)
+    local n = vec3(u.y, -u.x, 0)
     if n:dot(wa + wb) < 0 then n = n * -1.0 end
     local mid = (qa + qb) * 0.5
     return vec3(mid.x, mid.y, (pa.z + pb.z) / 2.0) - n * o, u, n
@@ -720,8 +865,8 @@ local function section(din, dout, zb, zt)
     local r   = math.min((zt - zb) * 0.4, (dout - din) * 0.4)
     local pts = {{d = din, z = zt, way = "top"}, {d = dout, z = zt, way = "side"}, {d = dout, z = zb + r, way = "side"}}
     for k = 1, slabArc do
-        local t           = math.rad(90.0 * k / slabArc)
-        pts[#pts + 1]     = {d = dout - r + r * math.cos(t), z = zb + r - r * math.sin(t), way = (k == slabArc) and "bottom" or "side"}
+        local t = math.rad(90.0 * k / slabArc)
+        pts[#pts + 1] = {d = dout - r + r * math.cos(t), z = zb + r - r * math.sin(t), way = (k == slabArc) and "bottom" or "side"}
     end
     pts[#pts + 1] = {d = din, z = zb}
     return pts
@@ -794,7 +939,7 @@ local function band(out, md, m, key, fs, ops, on, raise, fit, ctx, front)
         local W       = (wide > 0 and wide) or (fit and fit(row, run)) or nil
         return {src = src, a = a, d = d, o = o, W0 = W0, span = W or W0 or (src.hi[a] - src.lo[a])}
     end
-    for _, face in ipairs(faceKeys) do
+    for _, face in ipairs(keysOf(fs)) do
         local count, rows, order, nb = {}, {}, {}, 0
         local f                      = fs[face]
         local bent                   = f and curved(f)
@@ -862,7 +1007,7 @@ local function band(out, md, m, key, fs, ops, on, raise, fit, ctx, front)
                         centre = vec3(run[1].front.x, run[1].front.y, centre.z) + tu * ds
                     end
                 end
-                local t      = wallT(sh.src, sh.W0, vec3(centre.x, centre.y, first.z) + tn * math.min(0.0, away), tu, tn, z0, "raw", true)
+                local t = wallT(sh.src, sh.W0, vec3(centre.x, centre.y, first.z) + tn * math.min(0.0, away), tu, tn, z0, "raw", true)
                 if bent and not mv.off then
                     local _, _, tu, tn = frameAt(f, (sa + sb) / 2.0)
                     local turn         = (tu:dot(u) >= 0) and 1 or -1
@@ -879,13 +1024,13 @@ local function band(out, md, m, key, fs, ops, on, raise, fit, ctx, front)
                         local lout, sAt = outerLine(f, s0, s1, rhi + extra)
                         local railFrom  = #out + 1
                         for _, piece in ipairs(Modules.tile(parts.rail, sh.a, sh.d, sh.o, lout, extra)) do
-                            local whole        = piece.m == parts.rail
-                            local e0, e1       = whole and sh.src.lo[sh.a] or piece.a.c0, whole and sh.src.hi[sh.a] or piece.a.c1
-                            local c            = (e0 + e1) / 2.0
-                            local p, pu, pn    = chordAt(f, sAt, lout / 2.0 + dir * e0, lout / 2.0 + dir * e1, rhi + extra)
+                            local whole     = piece.m == parts.rail
+                            local e0, e1    = whole and sh.src.lo[sh.a] or piece.a.c0, whole and sh.src.hi[sh.a] or piece.a.c1
+                            local c         = (e0 + e1) / 2.0
+                            local p, pu, pn = chordAt(f, sAt, lout / 2.0 + dir * e0, lout / 2.0 + dir * e1, rhi + extra)
                             if not p then p, pu, pn = bendAt(f, math.max(0.0, math.min(f.len, sAt(lout / 2.0 + dir * c))), function(z) return z end) end
-                            local rt           = wallT(sh.src, sh.W0, p, pu * turn, pn, z0, "raw", true)
-                            local shifted      = {m = piece.m, a = {s0 = piece.a.s0, s1 = piece.a.s1, c0 = piece.a.c0 - c, c1 = piece.a.c1 - c}, d = piece.d}
+                            local rt      = wallT(sh.src, sh.W0, p, pu * turn, pn, z0, "raw", true)
+                            local shifted = {m = piece.m, a = {s0 = piece.a.s0, s1 = piece.a.s1, c0 = piece.a.c0 - c, c1 = piece.a.c1 - c}, d = piece.d}
                             emit(out, piece.m, Modules.fit(rt, shifted, sh.a, sh.d))
                         end
                         for j = railFrom, #out do out[j].inst = nil end
@@ -948,7 +1093,7 @@ local function anchors(key, m, ops, face)
     local list = {}
     if rules[key].anchor == "doors" then
         for _, w in ipairs(ops[face]) do
-            if w.pl.row.at then list[#list + 1] = anchored(m, face, w, face .. "|" .. (#list + 1)) end
+            if w.pl.row.at and not w.pl.exit then list[#list + 1] = anchored(m, face, w, face .. "|" .. (#list + 1)) end
         end
         return list
     end
@@ -979,7 +1124,7 @@ local function pots(out, md, m, fs, on)
         taken[#taken + 1] = q
         return true
     end
-    for _, face in ipairs(faceKeys) do
+    for _, face in ipairs(keysOf(fs)) do
         local f = fs[face]
         if f and on("pots", face) and f.len >= 2.0 * half then
             local run = f.len - 2.0 * half
@@ -1004,7 +1149,7 @@ end
 
 local function topAt(fs, q)
     local best, bz = math.huge, q.z
-    for _, face in ipairs(faceKeys) do
+    for _, face in ipairs(keysOf(fs)) do
         local f = fs[face]
         if f then
             local p, top = at(f, project(f, q))
@@ -1022,7 +1167,8 @@ local function onTop(out, md, m, key, fs, frame, share)
         local slot = "top|" .. k
         local st   = slotOf(m, md, slot)
         if st then
-            local c    = frame.o + frame.ax * (frame.len * (k - 1 + share) / count + st.ds) + side * (st.mv.v or 0.0)
+            local c = frame.o + frame.ax * (frame.len * (k - 1 + share) / count + st.ds) + side * (st.mv.v or 0.0)
+            if frame.inside then c = frame.inside(c) end
             local x, y = frame.ax, side
             if st.mv.r then
                 local a = math.rad(st.mv.r)
@@ -1038,7 +1184,7 @@ end
 local function corbels(out, md, m, fs, under, on)
     local step = Window.modValue(m, "step")
     local poly = under[1].poly
-    for _, face in ipairs(faceKeys) do
+    for _, face in ipairs(keysOf(fs)) do
         local f = fs[face]
         if f and on("corbel", face) then
             local n      = math.max(1, round(f.len / step))
@@ -1086,11 +1232,11 @@ end
 
 local function links(fs)
     local out = {}
-    for _, a in ipairs(faceKeys) do
+    for _, a in ipairs(keysOf(fs)) do
         local fa = fs[a]
         for ea = 0, 1 do
             local pa = fa and fa.pts[(ea == 0) and 1 or #fa.pts]
-            for _, b in ipairs(fa and faceKeys or {}) do
+            for _, b in ipairs(fa and keysOf(fs) or {}) do
                 local fb = fs[b]
                 for eb = 0, 1 do
                     local pb = fb and b ~= a and fb.pts[(eb == 0) and 1 or #fb.pts]
@@ -1254,12 +1400,12 @@ local function pockets(f, d)
             local lo, hi = f.s[k], f.s[k]
             local n      = math.max(1, math.ceil(f.len / corbelStep))
             for i = 0, n do
-                local sv     = f.len * i / n
-                local j0     = seg(f, sv)
-                local nrm    = outward(C.horiz(P[j0 + 1] - P[j0]), P[j0], f.inner[j0])
-                local from   = (sv < f.s[k]) and k or 1
-                local to     = (sv < f.s[k]) and #P or k
-                local room   = math.huge
+                local sv   = f.len * i / n
+                local j0   = seg(f, sv)
+                local nrm  = outward(C.horiz(P[j0 + 1] - P[j0]), P[j0], f.inner[j0])
+                local from = (sv < f.s[k]) and k or 1
+                local to   = (sv < f.s[k]) and #P or k
+                local room = math.huge
                 for j = from, to - 1 do
                     local t = hitAlong(C.flat(at(f, sv)), nrm, C.flat(P[j]), C.flat(P[j + 1]))
                     if t then room = math.min(room, t) end
@@ -1276,14 +1422,14 @@ local function grates(f, prof, e, a, b, kx)
     local out  = {}
     local step = Window.modValue(e, "grate")
     if not prof.grate or step <= 0 then return out end
-    local W    = (prof.grate.to - prof.grate.from) * kx
-    local run  = b - a
-    local n    = round(run / step)
+    local W   = (prof.grate.to - prof.grate.from) * kx
+    local run = b - a
+    local n   = round(run / step)
     if n > 0 and run / n < W + 2.0 * minFace then n = math.floor(run / (W + 2.0 * minFace)) end
     for k = 0, n - 1 do
-        local c                = a + run * (k + 0.5) / n
-        local _, _, ua         = frameAt(f, c - W / 2.0)
-        local _, _, ub         = frameAt(f, c + W / 2.0)
+        local c        = a + run * (k + 0.5) / n
+        local _, _, ua = frameAt(f, c - W / 2.0)
+        local _, _, ub = frameAt(f, c + W / 2.0)
         if ua:dot(ub) > 0.98 and C.flat(at(f, c + W / 2.0) - at(f, c - W / 2.0)):length() > W * 0.99 then
             out[#out + 1] = {c - W / 2.0, c + W / 2.0, grate = true, c = c}
         end
@@ -1328,7 +1474,7 @@ local function stationsOf(f, prof, a, b, zOf, ends, cuts, sh)
             st.fa      = (n - u * (sh.D * l)):normalized()
             st.fb      = (n - u * (sh.D * r)):normalized()
         end
-        local m    = (i == 1 and ends[1]) or (i == #list and ends[2]) or nil
+        local m = (i == 1 and ends[1]) or (i == #list and ends[2]) or nil
         local edge
         if m then
             edge = function(d) return p + m * (d - inset) end
@@ -1350,11 +1496,11 @@ local function stationsOf(f, prof, a, b, zOf, ends, cuts, sh)
         end
         st.edge = edge
         if tiles then
-            local x   = (sv - a) / tiles.T
-            local j   = math.floor(x + 1e-6)
-            local r   = x - j
-            st.x0     = ((r < 1e-6) and 0.0 or r) * prof.len
-            st.x1     = ((r < 1e-6 and i > 1) and 1.0 or r) * prof.len
+            local x = (sv - a) / tiles.T
+            local j = math.floor(x + 1e-6)
+            local r = x - j
+            st.x0   = ((r < 1e-6) and 0.0 or r) * prof.len
+            st.x1   = ((r < 1e-6 and i > 1) and 1.0 or r) * prof.len
         end
         sts[#sts + 1] = st
     end
@@ -1427,7 +1573,7 @@ local function trimLines(out, cfg, key, fs, ops, on, ctx, foot)
         local count = math.max(1, round(Window.modValue(e, "count")))
         for j = 0, count - 1 do
             local plan = {}
-            for _, face in ipairs(faceKeys) do
+            for _, face in ipairs(keysOf(fs)) do
                 local f = fs[face]
                 if f and on(key, face) then
                     local slot = face .. "|" .. ((ei - 1) * 50 + j + 1)
@@ -1473,7 +1619,7 @@ local function trimLines(out, cfg, key, fs, ops, on, ctx, foot)
                 end
                 return false
             end
-            for _, face in ipairs(faceKeys) do
+            for _, face in ipairs(keysOf(fs)) do
                 local pl = plan[face]
                 if pl then
                     local bk                 = {}
@@ -1590,7 +1736,7 @@ local function cornerPts(c, A, out, T, arc)
     local function arm(d, nn)
         local list = {}
         for i = 0, n do
-            local t       = A - T + T * i / n
+            local t = A - T + T * i / n
             list[#list + 1] = c.p + d * t + nn * (out * armK(t, A, T, arc))
         end
         return list
@@ -1636,8 +1782,8 @@ local function trimCorners(out, cfg, fs, ops, on, ctx, foot)
     if not m0 then return end
     local size = Window.modValue(m0, "size")
     for _, c in ipairs(corners(fs)) do
-        if on("corner", c.a) or on("corner", c.b) then
-            local slot       = c.b .. "|" .. ((c.a == "start") and 1 or 2)
+        if (on("corner", c.a) or on("corner", c.b)) and Window.faceVal(m0.faces, c.a) ~= false and Window.faceVal(m0.faces, c.b) ~= false then
+            local slot       = c.b .. "|" .. (c.first and 1 or 2)
             local mv         = m0.moves and m0.moves[slot] or {}
             local m          = ownOf(m0, m0, slot)
             local prof, kind = Trims.of("corner", m.dae)
@@ -1762,7 +1908,7 @@ local function trimPilasters(out, cfg, fs, ops, on, ctx, foot)
     for ei, e in ipairs(entries(m)) do
         local _, ew = Trims.extent("pilaster", e.dae or m.dae)
         local eh    = ew * sizeOf(e, m, "wide", ew) / 2.0
-        for _, key in ipairs(faceKeys) do
+        for _, key in ipairs(keysOf(fs)) do
             local f = fs[key]
             if f and on("pilaster", key) and f.len > 4.0 * minHalf then
                 local spots = {}
@@ -1821,7 +1967,7 @@ local function trimPilasters(out, cfg, fs, ops, on, ctx, foot)
                             local bk = {}
                             local kx = kw * hw / half
                             note(foot, key, {a = s - hw, b = s + hw, z0 = z0, z1 = z0 + H, d = d0 * kd, flat = false, key = "pilaster"})
-                            local o  = vec3(p.x, p.y, z0) - n * inset
+                            local o = vec3(p.x, p.y, z0) - n * inset
                             Trims.upright(bk, prof, o, H, function(v, q)
                                 return u * (v.x * kx) - n * (v.y * kd), u * (q.x / kx) - n * (q.y / kd)
                             end, u:cross(n * -1.0):dot(vec3(0, 0, 1)) < 0, gaps)
@@ -1875,19 +2021,84 @@ local function onFront(f, list, s, body)
     return {off = off, n = n}
 end
 
-local function pinAt(out, m, fs, pin, key, slot, frame, foot)
+local function spanOf(sm, o, u, n)
+    local a0, a1, b0, b1, z0, z1 = math.huge, -math.huge, math.huge, -math.huge, math.huge, -math.huge
+    for _, v in ipairs(sm.verts) do
+        local dx, dy   = v.x - o.x, v.y - o.y
+        local a, b     = dx * u.x + dy * u.y, dx * n.x + dy * n.y
+        a0, a1, b0, b1 = math.min(a0, a), math.max(a1, a), math.min(b0, b), math.max(b1, b)
+        z0, z1         = math.min(z0, v.z), math.max(z1, v.z)
+    end
+    return {a0, a1, b0, b1, z0, z1}
+end
+
+local function hits(p, q)
+    return p[1] < q[2] - pinGap and q[1] < p[2] - pinGap and p[3] < q[4] - pinGap and q[3] < p[4] - pinGap and p[5] < q[6] - pinGap and q[5] < p[6] - pinGap
+end
+
+local function blocked(out, from, lists, opens, f, s, face, pass)
+    local o, u, n = out[from].at, out[from].along, out[from].out
+    local under   = out[from].kind == "flowers"
+    local mine    = {}
+    for k = from, #out do mine[#mine + 1] = spanOf(out[k], o, u, n) end
+    for _, sp in ipairs(mine) do
+        local s0, s1 = s + sp[1], s + sp[2]
+        for _, t in ipairs(opens[face] or {}) do
+            if (t.door or not under) and not pass and s0 < t[2] + sideGap and t[1] < s1 + sideGap and sp[5] < t[4] - pinGap and t[3] < sp[6] - pinGap then return true end
+        end
+        for _, list in ipairs(lists) do
+            for k = 1, (list == out) and from - 1 or #list do
+                if list[k].kind and list[k].kind ~= pass and hits(sp, spanOf(list[k], o, u, n)) then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function pinAt(out, m, fs, pin, key, slot, frame, foot, guard)
     local wide       = math.max(-m.lo.x, m.hi.x)
     local f, s, face = pinSpot(fs, pin, wide, frame)
     if not f then return end
+    local want = frame.o.z + pin.z + Window.modValue(pin.own or {}, "lift")
+    if pin.gen and guard and key == "flowers" then
+        local best, bd = nil, snapFar
+        for _, t in ipairs(guard.opens[face] or {}) do
+            local d = math.abs(t.s - s)
+            if not t.door and d < bd and math.abs(t.sill - rules.flowers.gap - want) < snapFar then best, bd = t, d end
+        end
+        if not best then return end
+        s, want = best.s, best.sill - rules.flowers.gap
+    end
     local p, top = at(f, s)
-    local z      = math.max(p.z - m.lo.z, math.min(top - m.hi.z, frame.o.z + pin.z + Window.modValue(pin.own or {}, "lift")))
-    propAt(out, m, f, s, z, key, slot, frame, outOf(f, clashes(foot, face, s - wide, s + wide, z + m.lo.z, z + m.hi.z), s))
+    local z      = math.max(p.z - m.lo.z, math.min(top - m.hi.z, want))
+    local front  = outOf(f, clashes(foot, face, s - wide, s + wide, z + m.lo.z, z + m.hi.z), s)
+    local rail   = nil
+    if pin.gen and guard and key == "flowers" then
+        local _, _, u, n = frameAt(f, s)
+        for _, sm in ipairs(out) do
+            if sm.kind == "balcony" then
+                local sp = spanOf(sm, p, u, n)
+                if sp[1] < railNear and sp[2] > -railNear and sp[1] < 0.05 and sp[2] > -0.05 and sp[5] < want + railNear and sp[6] > want - railNear and sp[4] > railLeast then
+                    rail = rail and rail[6] >= sp[6] and rail or sp
+                end
+            end
+        end
+        if rail then
+            z     = rail[6] - railSink - m.lo.z
+            front = {n = n, off = rail[4] - (m.hi.y - m.lo.y)}
+        end
+    end
+    local from = #out + 1
+    propAt(out, m, f, s, z, key, slot, frame, front)
+    if pin.gen and guard and out[from] and blocked(out, from, guard.lists, guard.opens, f, s, face, rail and "balcony") then
+        for k = #out, from, -1 do out[k] = nil end
+    end
 end
 
 local function fixtures(out, md, mod, key, fs, ops, on, taken, bodies, frame, foot)
     local rule = rules[key]
     local gap  = rule.gap
-    for _, face in ipairs(faceKeys) do
+    for _, face in ipairs(keysOf(fs)) do
         local f = fs[face]
         if f and on(key, face) then
             for _, e in ipairs(anchors(key, mod, ops, face)) do
@@ -1938,7 +2149,7 @@ end
 
 local function flowers(out, md, m, fs, ops, on, foot)
     local half = math.max(-md.lo.x, md.hi.x)
-    for _, face in ipairs(faceKeys) do
+    for _, face in ipairs(keysOf(fs)) do
         local f = fs[face]
         if f and on("flowers", face) and not on(rules.flowers.unless, face) then
             for _, e in ipairs(anchors("flowers", m, ops, face)) do
@@ -1987,7 +2198,7 @@ local function custom(out, it, cfg, fs, all, on, taken, frame, pitched)
     end
     local half = math.max(-md.lo.x, md.hi.x)
     local hand = m.hand or it.hand
-    for _, face in ipairs(faceKeys) do
+    for _, face in ipairs(keysOf(fs)) do
         local f = fs[face]
         if f and on(key, face) then
             if it.anchor == "windows" or it.anchor == "doors" then
@@ -2080,9 +2291,15 @@ local function custom(out, it, cfg, fs, all, on, taken, frame, pitched)
         end
     elseif it.anchor == "top" and not pitched then
         local here = false
-        for _, face in ipairs(faceKeys) do here = here or on(key, face) end
+        for _, face in ipairs(keysOf(fs)) do here = here or on(key, face) end
         if here then onTop(out, md, m, key, fs, frame, 0.5) end
     end
+end
+
+local function groundUnder(q, z)
+    local t = core_terrain.getTerrainHeight(vec3(q.x, q.y, 0))
+    if not (t and t > -1e6) then return z end
+    return math.min(z, math.max(t, require("editor/mage/modules/Town").walkTop(q.x, q.y) or t))
 end
 
 local function downpipe(out, parts, f, s, zBase, slot, frame, foot, face, ctx)
@@ -2091,7 +2308,9 @@ local function downpipe(out, parts, f, s, zBase, slot, frame, foot, face, ctx)
     local part         = parts.part
     local reach        = math.max(head.hi.y, part.hi.y)
     local wide         = math.max(-head.lo.x, head.hi.x)
-    top                = capTop(ctx, top, p, {p + n * reach, p + n * reach + u * wide, p + n * reach - u * wide})
+    local roof         = ctx.eave and ctx.eave(p - n * inset)
+    top                = capTop(ctx, roof and math.max(top, roof) or top, p, {p + n * reach, p + n * reach + u * wide, p + n * reach - u * wide})
+    zBase              = ctx.base and not ctx.noFoot and groundUnder(p + n * reach, zBase) or zBase
     local zh           = top - head.hi.z
     local run          = zh - zBase - base.hi.z
     if run < part.hi.z * 0.2 then return end
@@ -2124,7 +2343,7 @@ local function pipes(out, parts, m, fs, ops, on, frame, zBase, foot, ctx)
         local f   = fs[c.b]
         local gap = rules.pipe.gap
         if f and on("pipe", c.b) and f.len > 2.0 * gap then
-            local first = c.a == "start"
+            local first = c.first
             local s     = first and gap or (f.len - gap)
             local slot  = c.b .. "|" .. (first and 1 or 2)
             if slotOf(m, nil, slot) and clearOf(ops[c.b], s) then downpipe(out, parts, f, s, zBase or at(f, s).z, slot, frame, foot, c.b, ctx) end
@@ -2170,11 +2389,21 @@ end
 local function build(p, stations, ctx)
     local cfg = p and p.cfg
     if not cfg or not cfg.mods then return {} end
-    local fs  = faces(stations, ctx.nc, ctx.np, ctx.tangents)
-    local ops = openings(p, fs)
-    local all = openings(p, fs, true)
+    local fs    = faces(stations, ctx.nc, ctx.np, ctx.tangents)
+    local whole = ctx.walls and fs.right
+    if whole then fs = ringFaces(whole, ctx.walls) end
+    local ops = openings(p, fs, false, whole)
+    local all = openings(p, fs, true, whole)
     local out = {}
-    local function on(key, face) return Window.modAt(cfg, key, face, ctx.role) end
+    local function on(key, face)
+        if not Window.modAt(cfg, key, face, ctx.role) then return false end
+        local m = fs.node and Window.modOf(cfg, key)
+        if not (m and m.walls) then return true end
+        for _, k in ipairs(m.walls) do
+            if (ctx.wallOf and ctx.wallOf[k] or k) == fs.node[face] then return true end
+        end
+        return false
+    end
 
     local mark  = #out + 1
     local md, m = model(cfg, "balcony")
@@ -2183,7 +2412,7 @@ local function build(p, stations, ctx)
     mark  = #out + 1
     md, m = model(cfg, "stairs")
     if md then
-        for _, key in ipairs(faceKeys) do
+        for _, key in ipairs(keysOf(fs)) do
             for _, e in ipairs(on("stairs", key) and anchors("stairs", m, all, key) or {}) do
                 reading, legacy = e.read, e.legacy
                 local st        = slotOf(m, md, e.read)
@@ -2208,16 +2437,16 @@ local function build(p, stations, ctx)
         local space, edge = Window.modValue(m, "space"), Window.modValue(m, "margin")
         local half        = along(md) / 2.0
         local taken       = {}
-        for _, key in ipairs(faceKeys) do
+        for _, key in ipairs(keysOf(fs)) do
             local f = fs[key]
             if f and on("pillar", key) and m.snap ~= false and f.len >= 2.0 * half then
                 local run = f.len - 2.0 * half
                 local n   = math.max(1, round(run / space))
-                for k = 0, n do pillar(out, md, f, half + run * k / n, W, ctx.under, taken, key .. "|" .. (k + 1), m) end
+                for k = 0, n do pillar(out, md, f, half + run * k / n, W, ctx.under, taken, key .. "|" .. (k + 1), m, ctx.feet) end
             elseif f and on("pillar", key) and f.len - 2.0 * (edge + half) >= 0 then
                 local left = edge + half + ((f.len - 2.0 * (edge + half)) % space) / 2.0
                 local n    = math.floor((f.len - 2.0 * left) / space + 1e-9) + 1
-                for k = 0, n - 1 do pillar(out, md, f, left + k * space, W, ctx.under, taken, key .. "|" .. (k + 1), m) end
+                for k = 0, n - 1 do pillar(out, md, f, left + k * space, W, ctx.under, taken, key .. "|" .. (k + 1), m, ctx.feet) end
             end
         end
     end
@@ -2252,59 +2481,84 @@ local function build(p, stations, ctx)
     end
     tag(out, mark, "awning")
     local taken, bodies = {}, {}
-    for _, key in ipairs(faceKeys) do
+    for _, key in ipairs(keysOf(fs)) do
         taken[key], bodies[key] = {}, {}
         for _, w in ipairs(all[key]) do
             local z0 = w.pl.origin.z
             taken[key][#taken[key] + 1] = {w.s - w.half, w.s + w.half, z0, z0 + (w.pl.height or w.pl.row.height)}
         end
     end
-    local frame   = floorFrame(stations, ctx.nc, ctx.np)
+    local named = whole and namedFrame(fs)
+    local frame = whole and (named or ringFrame(whole)) or floorFrame(stations, ctx.nc, ctx.np)
+    if ctx.id then floorFrames[ctx.id] = frame end
+    local row     = whole and not named and ringFrame(whole, true) or frame
     local pitched = false
-    for _, face in ipairs(faceKeys) do pitched = pitched or on("roof", face) end
+    for _, face in ipairs(keysOf(fs)) do pitched = pitched or on("roof", face) end
+    md, m = model(cfg, "pipe")
+    if md then
+        local parts = {part = md, base = Modules.model(Modules.pipeParts.base), head = Modules.model(Modules.pipeParts.head)}
+        pipes(out, parts, m, fs, ops, on, frame, ctx.base, foot, ctx)
+    end
+    local opens = {}
+    for _, key in ipairs(keysOf(fs)) do
+        opens[key] = {}
+        for _, w in ipairs(all[key]) do
+            local row = w.pl.row or {}
+            local z0  = w.pl.origin.z
+            local ext = row.ext or 0.0
+            local dae = w.pl.dae or row.dae
+            local md  = dae and Modules.model(dae)
+            local h   = md and math.max(w.half + ext, -md.lo.x, md.hi.x) or w.half + ext
+            local z1  = z0 + math.max(w.pl.height or row.height or 0.0, md and md.hi.z or 0.0) + ext
+            opens[key][#opens[key] + 1] = {w.s - h, w.s + h, z0 + math.min(0.0, md and md.lo.z or 0.0) - ext, z1, s = w.s, sill = z0,
+                                           door = row.park ~= nil or (row.dae or ""):lower():find("door", 1, true) ~= nil or (row.at ~= nil and (row.sill or 1.0) <= 0.1)}
+        end
+    end
+    local guard = {lists = {out, late}, opens = opens}
     for _, key in ipairs(props) do
         mark  = #out + 1
         md, m = model(cfg, key)
         if md then
             local function here(k, face)
-                if k == "dish" and pitched and m.faces[face] == nil then return false end
+                if k == "dish" and pitched and Window.faceVal(m.faces, face) == nil then return false end
                 return on(k, face)
             end
             if not m.only then fixtures(out, md, m, key, fs, all, here, taken, bodies, frame, foot) end
-            for i, pin in ipairs(m.pins or {}) do pinAt(out, lookOf(md, pin.dae), fs, pin, key, "pin|" .. i, frame, foot) end
+            for i, pin in ipairs(m.pins or {}) do pinAt(out, lookOf(md, pin.dae), fs, pin, key, "pin|" .. i, frame, foot, guard) end
         end
         tag(out, mark, key)
     end
     md, m = model(cfg, "flowers")
     if md and not m.only then flowers(out, md, m, fs, all, on, foot) end
     if md then
-        for i, pin in ipairs(m.pins or {}) do pinAt(out, lookOf(md, pin.dae), fs, pin, "flowers", "pin|" .. i, frame, foot) end
+        for i, pin in ipairs(m.pins or {}) do pinAt(out, lookOf(md, pin.dae), fs, pin, "flowers", "pin|" .. i, frame, foot, guard) end
     end
     md, m = model(cfg, "pots")
     if md and not pitched then pots(out, md, m, fs, on) end
-    for _, key in ipairs({"roofac", "roofdish"}) do
+    for _, key in ipairs({"roofac", "roofdish", "roofsolar"}) do
         local here = false
-        for _, face in ipairs(faceKeys) do here = here or on(key, face) end
+        for _, face in ipairs(keysOf(fs)) do here = here or on(key, face) end
         md, m = model(cfg, key)
-        if md and here and not pitched then onTop(out, md, m, key, fs, frame, rules[key].share) end
+        if md and here and not pitched then onTop(out, md, m, key, fs, row, rules[key].share) end
     end
     mark  = #out + 1
     md, m = model(cfg, "corbel")
     if md and ctx.under and #ctx.under > 0 then corbels(out, md, m, fs, ctx.under, on) end
     tag(out, mark, "corbel")
-    md, m = model(cfg, "pipe")
-    if md then
-        local parts = {part = md, base = Modules.model(Modules.pipeParts.base), head = Modules.model(Modules.pipeParts.head)}
-        pipes(out, parts, m, fs, ops, on, frame, ctx.base, foot, ctx)
-    end
     for _, it in ipairs(Modules.customs()) do
         mark = #out + 1
-        custom(out, it, cfg, fs, all, on, taken, frame, pitched)
+        custom(out, it, cfg, fs, all, on, taken, row, pitched)
         m  = Window.modOf(cfg, it.key)
         md = m and Modules.model(m.dae or it.path)
         for i, pin in ipairs(md and m.pins or {}) do pinAt(out, lookOf(md, pin.dae), fs, pin, it.key, "pin|" .. i, frame, foot) end
         tag(out, mark, it.key)
     end
+    mark = #out + 1
+    for i, pin in ipairs(cfg.mods.objects and cfg.mods.objects.pins or {}) do
+        local look = pin.dae and Modules.model(pin.dae)
+        if look then pinAt(out, look, fs, pin, "objects", "pin|" .. i, frame, foot) end
+    end
+    tag(out, mark, "objects")
     for _, sm in ipairs(late) do out[#out + 1] = sm end
     return unsunk(out)
 end
@@ -2325,6 +2579,6 @@ end
 
 M.build  = build
 M.border = border
-M.rules  = rules
+M.floorFrame = function(id) return floorFrames[id] end
 
 return M

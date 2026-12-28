@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - MeshRoads joined end to end
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -165,15 +165,19 @@ local function merge(seq, loop)
         local base    = #pts
         local from    = (m == 1) and 1 or 2
         if m > 1 then
-            local a, b    = pts[base], pick(r.points, 1, n, flip)
-            pts[base]     = (a + b) * 0.5
-            joints[base]  = true
+            local a, b = pts[base], pick(r.points, 1, n, flip)
+            pts[base] = (a + b) * 0.5
+            joints[base] = true
         end
         for i = from, n do
             pts[#pts + 1] = pick(r.points, i, n, flip)
             ws[#ws + 1]   = pick(r.widths, i, n, flip)
             ds[#ds + 1]   = pick(r.depths, i, n, flip)
             ups[#ups + 1] = pick(r.ups, i, n, flip)
+        end
+        for o in pairs(r.joints or {}) do
+            local i = flip and (n - o + 1) or o
+            joints[(i >= from) and (base + i - from + 1) or base] = true
         end
         for _, g in ipairs(r.gates or {}) do
             local c = {}
@@ -189,12 +193,12 @@ local function merge(seq, loop)
         for i = 2, n do len = len + (r.points[i] - r.points[i - 1]):length() end
         lens[#lens + 1] = len
         src[#src + 1]   = r.id
-        local pid     = tostring(r.persistentId or r.name or r.id)
+        local pid = tostring(r.persistentId or r.name or r.id)
         if not key or pid < key then key = pid end
     end
     if loop then
-        local a, b        = pts[#pts], pts[1]
-        local mid         = (a + b) * 0.5
+        local a, b = pts[#pts], pts[1]
+        local mid  = (a + b) * 0.5
         pts[1], pts[#pts] = mid, mid
         joints[1]         = true
     end

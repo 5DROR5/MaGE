@@ -11,7 +11,7 @@
           0.32
         ],
         "label": "green MON-SAT",
-        "weight": 3
+        "weight": 2
       },
       "grey": {
         "band": 0,
@@ -21,7 +21,7 @@
           0.6
         ],
         "label": "grey",
-        "weight": 27
+        "weight": 35
       },
       "grey2": {
         "band": 1,
@@ -31,7 +31,7 @@
           0.72
         ],
         "label": "light grey",
-        "weight": 27
+        "weight": 25
       },
       "grey3": {
         "band": 2,
@@ -41,7 +41,7 @@
           0.47
         ],
         "label": "dark grey",
-        "weight": 26
+        "weight": 22
       },
       "mixed": {
         "avoidRepeat": true,
@@ -84,7 +84,7 @@
           0.26
         ],
         "label": "light red",
-        "weight": 5
+        "weight": 3
       },
       "white": {
         "band": 6,
@@ -104,7 +104,7 @@
           0.15
         ],
         "label": "yellow TOW AWAY",
-        "weight": 4
+        "weight": 5
       }
     }
   },
@@ -213,6 +213,12 @@
         1.02
       ]
     },
+    "mage_italy_sidewalk_tiles": {
+      "scale": [
+        3.01,
+        1.5
+      ]
+    },
     "mage_italy_sidewalk_tiles_2": {
       "scale": [
         2,
@@ -282,7 +288,7 @@
         ],
         "label": "brick",
         "material": "mage_brick_herringbone",
-        "weight": 13
+        "weight": 8
       },
       "brick_painted": {
         "color": [
@@ -301,8 +307,8 @@
           0.66
         ],
         "label": "city paving",
-        "material": "italy_sidewalk_tiles",
-        "weight": 0
+        "material": "mage_italy_sidewalk_tiles",
+        "weight": 15
       },
       "cobble": {
         "color": [
@@ -322,7 +328,7 @@
         ],
         "label": "patterned cobblestone",
         "material": "mage_italy_cobblestone_patterned",
-        "weight": 0
+        "weight": 4
       },
       "concrete_plain": {
         "color": [
@@ -352,7 +358,7 @@
         ],
         "label": "poured concrete",
         "material": "mage_italy_concrete_sidewalk",
-        "weight": 0
+        "weight": 10
       },
       "mixed": {
         "avoidRepeat": true,
@@ -367,9 +373,9 @@
           40
         ],
         "sequence": [
-          "slabs_large",
-          "tiles_marble_square",
           "sidewalk1",
+          "slabs_large",
+          "city_tiles",
           "brick_herringbone"
         ]
       },
@@ -401,7 +407,7 @@
         ],
         "label": "rural paving",
         "material": "mage_italy_sidewalk_tiles_2",
-        "weight": 0
+        "weight": 3
       },
       "sidewalk1": {
         "color": [
@@ -411,7 +417,8 @@
         ],
         "label": "concrete",
         "material": "mage_sidewalk1",
-        "weight": 15
+        "rot": 90,
+        "weight": 30
       },
       "slabs_large": {
         "color": [
@@ -421,7 +428,7 @@
         ],
         "label": "large slabs",
         "material": "slabs_large",
-        "weight": 38
+        "weight": 25
       },
       "slabs_marble": {
         "color": [
@@ -451,7 +458,7 @@
         ],
         "label": "marble",
         "material": "mage_tiles_marble_square",
-        "weight": 34
+        "weight": 5
       }
     }
   },

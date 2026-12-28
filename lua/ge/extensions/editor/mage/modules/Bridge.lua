@@ -1,13 +1,15 @@
 -- =============================================================================
 -- MaGE - bridge walls
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M = {}
 
-local G = require("editor/mage/core/Geometry")
-local W = require("editor/mage/modules/EdgeWall")
+local G       = require("editor/mage/core/Geometry")
+local W       = require("editor/mage/modules/EdgeWall")
+local Structs = require("editor/mage/modules/Structs")
+local Rails   = require("editor/mage/modules/Rails")
 
 -- =============================================================================
 -- CONFIG
@@ -17,14 +19,16 @@ local config = {
     icon       = "bridgeWithRiver",
     label      = "bridge walls",
     dimensions = {
-        thickness    = 0.25,
-        railHeight   = 0.25,
-        pillarHeight = 0.75,
-        railLength   = 4.0,
-        pillarLength = 1.0,
+        thickness    = 0.35,
+        railHeight   = 0.85,
+        pillarHeight = 1.1,
+        railLength   = 2.5,
+        pillarLength = 0.3,
         rampLength   = 2.0,
         sides        = 0,
+        panel        = 1,
     },
+    before = {thickness = 0.25, railHeight = 0.25, pillarHeight = 0.75, railLength = 4.0, pillarLength = 1.0, panel = 0},
 }
 
 -- =============================================================================
@@ -40,6 +44,7 @@ local fieldDefs = {
     {key = "rampLength",   label = "ramp length",   min = 0.1,  max = 20.0},
     {key = "sides",        label = "fence on",      min = 0,    max = 2,
      choices = {{0, "both sides", "mage.side_both"}, {1, "right side", "mage.side_right"}, {2, "left side", "mage.side_left"}}},
+    {key = "panel",        min = 0,                 max = 1,    hidden = true},
 }
 
 local function defaults()
@@ -98,13 +103,31 @@ local feature = {
     defaults = defaults,
 }
 
-feature.build = function(stations, dists, tangents, sm, np, dims)
+local function seedOf(spl)
+    local key, h = tostring(spl and (spl.persistentId or spl.name or spl.id) or ""), 7
+    for i = 1, #key do h = (h * 31 + key:byte(i)) % 2147483647 end
+    return h
+end
+
+feature.build = function(stations, dists, tangents, sm, np, dims, spl)
     if np < 2 then return end
-    local bp    = dims or defaults()
-    local s0    = dists[1]
+    local bp   = dims or defaults()
+    local s0   = dists[1]
+    local side = round(bp.sides or 0)
+    local only = (side == 1) and "right" or (side == 2) and "left" or nil
+    local st   = spl and Rails.styleFor(spl.rail, spl.kind, spl.looks and spl.looks.id)
+    if st and st.parts then return Rails.build(stations, dists, tangents, np, st, only, G.mr.lastBuild.seam, seedOf(spl), spl.jointRail) end
     local knots = W.knotsFromPieces(layout(dists[np] - s0, bp, G.mr.lastBuild.seam))
-    local side  = round(bp.sides or 0)
-    W.build(stations, dists, tangents, sm, np, knots, bp.thickness, (side == 1) and "right" or (side == 2) and "left" or nil)
+    W.build(stations, dists, tangents, sm, np, knots, bp.thickness, only)
+    local rail = Structs.rail()
+    if not rail or round(bp.panel or 1) == 0 or bp.pillarHeight - bp.railHeight < 0.05 then return end
+    local spans = {}
+    for _, pc in ipairs(layout(dists[np] - s0, bp, G.mr.lastBuild.seam)) do
+        if pc[3] == pc[4] and pc[3] < bp.pillarHeight then spans[#spans + 1] = {s0 + pc[1], s0 + pc[2]} end
+    end
+    local out = G.newSubmesh(rail.mat)
+    W.panels(stations, dists, tangents, np, spans, bp.thickness, bp.railHeight, bp.pillarHeight, only, out, rail.cell)
+    return {out}
 end
 
 G.registerFeature(feature)
@@ -115,5 +138,6 @@ G.registerFeature(feature)
 
 M.defaults = defaults
 M.layout   = layout
+M.before   = config.before
 
 return M

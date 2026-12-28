@@ -439,5 +439,27 @@
     "materialTag0": "beamng",
     "materialTag1": "italy",
     "translucentBlendOp": "None"
+  },
+  "mage_italy_sidewalk_tiles": {
+    "name": "mage_italy_sidewalk_tiles",
+    "mapTo": "mage_italy_sidewalk_tiles",
+    "class": "Material",
+    "Stages": [
+      {
+        "baseColorMap": "/assets/materials/tileable/tile/t_italy_sidewalk_tiles/t_italy_sidewalk_tiles_b.color.dds",
+        "normalMap": "/assets/materials/tileable/tile/t_italy_sidewalk_tiles/t_italy_sidewalk_tiles_nm.normal.dds",
+        "pixelSpecular": true,
+        "roughnessMap": "/assets/materials/tileable/tile/t_italy_sidewalk_tiles/t_italy_sidewalk_tiles_r.data.dds",
+        "vertColor": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "groundType": "ASPHALT_OLD",
+    "materialTag0": "beamng",
+    "materialTag1": "italy",
+    "translucentBlendOp": "None",
+    "version": 1.5
   }
 }

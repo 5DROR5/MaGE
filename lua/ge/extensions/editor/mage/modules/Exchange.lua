@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - export and import of buildings
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -91,7 +91,7 @@ local function describe(t)
                 if k == "roof" and not roof then
                     roof = (m.shape == "shed") and ("shed_" .. (m.high or "left")) or (m.shape or "gable")
                 elseif not plainMods[k] and not has[k] then
-                    has[k]        = true
+                    has[k] = true
                     mods[#mods + 1] = k
                 end
             end
@@ -167,7 +167,7 @@ end
 local function homesOf(ids)
     local out, seen = {}, {}
     for _, id in ipairs(ids) do
-        local h = B.dataOf(id) and B.homeOf(id)
+        local h = B.peek(id) and B.homeOf(id)
         if h and not seen[h] then
             seen[h]       = true
             out[#out + 1] = h

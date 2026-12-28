@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - buildings placed along roads
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -10,6 +10,7 @@ local Window = require("editor/mage/core/Window")
 local B      = require("editor/mage/modules/Building")
 local C      = require("editor/mage/core/Common")
 local Store  = require("editor/mage/modules/Store")
+local S      = require("editor/mage/config/Settings")
 
 -- =============================================================================
 -- CONSTANTS
@@ -28,6 +29,7 @@ local reach     = 60.0
 local raised    = 0.6
 local roadGap   = 3.0
 local sideReach = 2.0
+local endReach  = 0.3
 local doorDrop  = 0.5
 local snapReach = 40.0
 local tol       = 0.05
@@ -44,7 +46,7 @@ local fitStep   = 1.0
 local fitTries  = 3
 local fitShrink = 0.6
 
-local defaults = {setback = 3.0, gapMin = 1.0, gapMax = 4.0, sides = "front", snap = false}
+local defaults = {setback = 3.0, gapMin = 3.0, gapMax = 5.0, sides = "front", snap = false, source = "gen", straight = false, kinks = false, alleyShare = 0.0, alleyMin = 2.0, alleyMax = 3.0, between = "gaps"}
 
 -- =============================================================================
 -- RANDOM
@@ -66,20 +68,12 @@ end
 -- SHAPES
 -- =============================================================================
 
-local function sideAt(nodes, i)
-    local a, b   = nodes[math.max(1, i - 1)], nodes[math.min(#nodes, i + 1)]
-    local dx, dy = b[1] - a[1], b[2] - a[2]
-    local l      = math.sqrt(dx * dx + dy * dy)
-    if l < 1e-9 then return 0.0, 0.0 end
-    return dy / l, -dx / l
-end
-
 local function polyOf(nodes)
     local right, left = {}, {}
     for i, n in ipairs(nodes) do
-        local sx, sy = sideAt(nodes, i)
+        local sx, sy = C.sideAt(nodes, i)
         local h      = n[4] / 2.0
-        right[#right + 1]  = {n[1] + sx * h, n[2] + sy * h}
+        right[#right + 1] = {n[1] + sx * h, n[2] + sy * h}
         left[#nodes - i + 1] = {n[1] - sx * h, n[2] - sy * h}
     end
     for _, p in ipairs(left) do right[#right + 1] = p end
@@ -121,18 +115,29 @@ end
 
 local function shapeOf(t)
     local polys, hi, home = {}, 0.0, nil
+    local rise            = type(t) == "table" and t.rise or 0.0
     for _, p in ipairs(type(t) == "table" and type(t.parts) == "table" and t.parts or {}) do
         if type(p) == "table" and type(p.nodes) == "table" and #p.nodes >= 2 and type(p.dyn) == "table" then
-            polys[#polys + 1] = polyOf(p.nodes)
-            for _, n in ipairs(p.nodes) do hi = math.max(hi, n[3]) end
             local data = B.parse(p.dyn.building)
+            if data and data.ring then
+                local poly = {}
+                for i, n in ipairs(p.nodes) do poly[i] = {n[1], n[2]} end
+                polys[#polys + 1] = poly
+            else
+                polys[#polys + 1] = polyOf(p.nodes)
+            end
+            for _, n in ipairs(p.nodes) do hi = math.max(hi, n[3]) end
             if not home and data and not data.below and not data.host then home = p end
         end
     end
     if #polys == 0 then return nil end
-    local fx, fy = frontOf(home or t.parts[1])
-    local hn     = (home or t.parts[1]).nodes
-    return {polys = polys, front = atan2(fy, fx), hi = hi, ends = {{hn[1][1], hn[1][2]}, {hn[#hn][1], hn[#hn][2]}}}
+    local door, doors = B.templateDoor(t)
+    local fx, fy      = frontOf(home or t.parts[1])
+    if t.ends and door then fx, fy = door.out.x, door.out.y end
+    local hn  = (home or t.parts[1]).nodes
+    local cfg = home and Window.parse(home.dyn.windows)
+    for _, e in ipairs(cfg and cfg.stairs or {}) do rise = math.max(rise, e.rise or 0.0) end
+    return {polys = polys, front = atan2(fy, fx), hi = hi, ends = t.ends or {{hn[1][1], hn[1][2]}, {hn[#hn][1], hn[#hn][2]}}, door = door, doors = doors, rise = rise, back = t.back}
 end
 
 local function extents(shape, yaw, tx, ty)
@@ -159,6 +164,16 @@ local function outline(shape, at, yaw)
         out[#out + 1] = w
     end
     return out
+end
+
+local function spotAt(d, at, yaw)
+    local x, y   = C.turn(d.x, d.y, yaw)
+    local ox, oy = C.turn(d.out.x, d.out.y, yaw)
+    return {x = at.x + x, y = at.y + y, out = vec3(ox, oy, 0), w = d.w}
+end
+
+local function doorAt(shape, at, yaw)
+    return shape and shape.door and spotAt(shape.door, at, yaw) or nil
 end
 
 local function facing(shape, nx, ny, k)
@@ -206,13 +221,19 @@ local function roadOf(id)
     local obj = Store.find(id)
     local cls = obj and obj:getClassName()
     if (cls ~= "DecalRoad" and cls ~= "MeshRoad") or obj:getNodeCount() < 2 then return nil end
-    local nodes = {}
-    for i = 0, obj:getNodeCount() - 1 do
-        local p = obj:getNodePosition(i)
-        local w = obj:getNodeWidth(i)
-        nodes[#nodes + 1] = {p.x, p.y, p.z, (w and w > 0) and w / 2.0 or 1.0}
+    local nodes  = {}
+    local dp, dw = nil, nil
+    if obj.dense then dp, dw = obj:dense() end
+    if dp then
+        for i, p in ipairs(dp) do nodes[i] = {p.x, p.y, p.z, (dw[i] > 0) and dw[i] / 2.0 or 1.0} end
+    else
+        for i = 0, obj:getNodeCount() - 1 do
+            local p = obj:getNodePosition(i)
+            local w = obj:getNodeWidth(i)
+            nodes[#nodes + 1] = {p.x, p.y, p.z, (w and w > 0) and w / 2.0 or 1.0}
+        end
     end
-    local line = lineOf(smooth(nodes), id)
+    local line = lineOf(dp and nodes or smooth(nodes), id)
     if line.len < 1e-6 then return nil end
     line.walk = cls == "DecalRoad" and C.objField(obj, "material") == marker
     return line
@@ -253,13 +274,11 @@ end
 
 local function obstacles()
     local out = drivable()
-    for _, nm in ipairs(scenetree.findClassObjects("DecalRoad") or {}) do
-        local obj = scenetree.findObject(nm)
+    for _, obj in ipairs(C.roads("DecalRoad")) do
         if obj and C.objField(obj, "material") == marker then out[#out + 1] = obj:getID() end
     end
-    for _, nm in ipairs(scenetree.findClassObjects("MeshRoad") or {}) do
-        local obj = scenetree.findObject(nm)
-        if obj and not B.dataOf(obj:getID()) then out[#out + 1] = obj:getID() end
+    for _, obj in ipairs(C.roads("MeshRoad")) do
+        if obj and not B.peek(obj:getID()) then out[#out + 1] = obj:getID() end
     end
     table.sort(out)
     return out
@@ -298,7 +317,6 @@ end
 -- =============================================================================
 -- OVERLAP
 -- =============================================================================
-
 
 local function shrunk(poly)
     local cx, cy = 0.0, 0.0
@@ -346,10 +364,51 @@ local function castPast(pos, dir, len, skip)
     return nil
 end
 
+local doorOut  = -0.05
+local walkOut  = 0.35
+local walkSide = 0.05
+local outMost  = 8.0
+local outStep  = 0.05
+
+local walkGrid = nil
+
+local function walks()
+    local w = walkGrid
+    if w and w.seq == Store.changes() then return w end
+    local ch = w and Store.since(w.seq)
+    if not ch then
+        w, ch    = {grid = C.newGrid(16.0), ver = {}}, {}
+        walkGrid = w
+        for _, id in ipairs(Store.lines("DecalRoad")) do ch[id] = true end
+    end
+    w.seq = Store.changes()
+    for id in pairs(ch) do
+        local u    = Store.unit(id)
+        local line = u and u.line and u.cls == "DecalRoad" and roadOf(id)
+        if line or w.ver[id] then w.ver[id] = (w.ver[id] or 0) + 1 end
+        if line then addRoad(w.grid, line, w.ver[id]) end
+    end
+    return w
+end
+
+local function walkTop(x, y)
+    local w = walks()
+    if not next(w.ver) then return nil end
+    for _, sg in ipairs(C.gridNear(w.grid, x, y, x, y)) do
+        if sg.need == w.ver[sg.id] and segDist(x, y, sg) <= sg.half + walkSide then
+            local z = terrainAt(x, y)
+            return z and z + S.decal.lift
+        end
+    end
+    return nil
+end
+
 local function groundAt(x, y, zref, skip)
     local top = zref + lift
     local d   = castPast(vec3(x, y, top), vec3(0, 0, -1), lift + reach, skip)
-    return d and top - d or terrainAt(x, y)
+    local z   = d and top - d or terrainAt(x, y)
+    local w   = z and walkTop(x, y)
+    return w and math.max(z, w) or z
 end
 
 local function standOn(polys, zref, skip)
@@ -415,9 +474,9 @@ end
 local function cornerOf(job, lot, shape, id, front)
     local best = nil
     for k, face in ipairs({"start", "end"}) do
-        local x, y   = C.turn(shape.ends[k][1], shape.ends[k][2], lot.yaw)
-        x, y         = lot.at.x + x, lot.at.y + y
-        local m      = job.reachOut + sideReach
+        local x, y = C.turn(shape.ends[k][1], shape.ends[k][2], lot.yaw)
+        x, y       = lot.at.x + x, lot.at.y + y
+        local m    = job.reachOut + sideReach
         for _, sg in ipairs(C.gridNear(job.roads, x - m, y - m, x + m, y + m)) do
             local d = segDist(x, y, sg) - sg.half
             if sg.id ~= id and not sg.walk and d <= job.opts.setback + sideReach and (not best or d < best.d) then
@@ -446,7 +505,7 @@ local function frontBase(line, f, s0, front)
         if z then lo = math.min(lo, z) end
     end
     if lo == math.huge or lo < rlo - roadGap or lo > rhi + roadGap then return nil end
-    return lo
+    return lo, rlo, rhi
 end
 
 -- =============================================================================
@@ -470,7 +529,6 @@ local function clearance(job, polys)
     end
     return best, who, walk
 end
-
 
 local function taken(job, polys)
     local g = job.gapNow or job.opts.gapMin
@@ -511,10 +569,10 @@ local function frameOn(line, s0, span, shape, k)
     local f      = {tx = 1.0, ty = 0.0, mx = (xa + xb) / 2.0, my = (ya + yb) / 2.0, s0 = s0, span = span}
     local cl     = math.sqrt((xb - xa) ^ 2 + (yb - ya) ^ 2)
     if cl > 1e-9 then f.tx, f.ty = (xb - xa) / cl, (yb - ya) / cl end
-    f.nx, f.ny                 = f.ty, -f.tx
-    f.yaw                      = facing(shape, f.nx, f.ny, k)
-    f.bLo, f.bHi, f.dLo, f.dHi = extents(shape, f.yaw, f.tx, f.ty)
-    f.half                     = widest(line, s0, s0 + span)
+    f.nx, f.ny          = f.ty, -f.tx
+    f.yaw               = facing(shape, f.nx, f.ny, k)
+    f.bLo, f.bHi, f.dLo = extents(shape, f.yaw, f.tx, f.ty)
+    f.half              = widest(line, s0, s0 + span)
     return f
 end
 
@@ -538,22 +596,8 @@ local function radius(line, s0, s1)
     return a * b * c / (2.0 * math.abs(cross)), cross
 end
 
-local function resample(nodes)
-    local out = {nodes[1]}
-    for i = 2, #nodes do
-        local a, b = nodes[i - 1], nodes[i]
-        local n    = math.max(1, math.ceil(math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2) / piece))
-        for k = 1, n do
-            local q = {}
-            for j = 1, 8 do q[j] = a[j] + (b[j] - a[j]) * k / n end
-            out[#out + 1] = q
-        end
-    end
-    return out
-end
-
 local function placeOn(f, entry, setback, push)
-    local off = f.half + setback - f.dLo + push
+    local off = f.half + setback - f.dLo + push + (entry.shape.back or 0.0)
     local at  = {x = f.mx - f.tx * (f.bLo + f.bHi) / 2.0 + f.nx * off, y = f.my - f.ty * (f.bLo + f.bHi) / 2.0 + f.ny * off}
     return {at = at, yaw = f.yaw, polys = outline(entry.shape, at, f.yaw)}
 end
@@ -571,11 +615,15 @@ local function lotAt(job, line, s0, entry, k, probe)
         if c >= -tol then
             if taken(job, lot.polys) then return nil, span end
             if probe then return lot, span end
-            lot.base = frontBase(line, f, s0, f.half + job.opts.setback + push)
+            local rlo, rhi
+            lot.base, rlo, rhi = frontBase(line, f, s0, f.half + job.opts.setback + push)
             if not lot.base or builtOn(lot.polys, z0) then return nil, span end
             local front = lot.base
-            lot.base    = math.min(lot.base, sideBase(job, lot.polys, line.id))
-            lot.corner  = cornerOf(job, lot, entry.shape, line.id, front)
+            local door  = M.doorGround(doorAt(entry.shape, lot.at, lot.yaw), z0)
+            local top   = M.baseAt(entry.shape, lot.at, lot.yaw, z0)
+            if door and (door < rlo - roadGap or top - entry.shape.rise > rhi + roadGap) then return nil, span end
+            lot.base   = top or math.min(lot.base, sideBase(job, lot.polys, line.id))
+            lot.corner = cornerOf(job, lot, entry.shape, line.id, front)
             return lot, span
         end
         local cap = walk and most or maxPush
@@ -598,12 +646,40 @@ local function existing()
     return out
 end
 
+local function builtGrid()
+    local g = C.newGrid(cellSize)
+    for _, poly in ipairs(existing()) do
+        local lx, ly, hx, hy = boxOf(poly)
+        C.gridAdd(g, poly, lx, ly, hx, hy)
+    end
+    return g
+end
+
+local function freeEnds(t, at, yaw, top, grid, own, lower)
+    local out = {}
+    for k, key in ipairs(t.ends and t.endKeys or {}) do
+        local x, y = C.turn(t.ends[k][1], t.ends[k][2], yaw)
+        x, y       = at.x + x, at.y + y
+        local shut = false
+        for _, poly in ipairs(key and C.gridNear(grid, x - endReach, y - endReach, x + endReach, y + endReach) or {}) do
+            if not (own and own[poly]) and not (poly.top and poly.top < top - lower) then
+                for i = 1, #poly do
+                    local a, b = poly[i], poly[i % #poly + 1]
+                    if segDist(x, y, {ax = a[1], ay = a[2], bx = b[1], by = b[2]}) <= endReach then shut = true end
+                end
+            end
+        end
+        if key and not shut then out[#out + 1] = key end
+    end
+    return out
+end
+
 local function newJob(targets, obstacles, pool, opts)
     local o = {}
     for k, v in pairs(defaults) do o[k] = v end
     for k, v in pairs(opts or {}) do o[k] = v end
     o.gapMax  = math.max(o.gapMin, o.gapMax)
-    local job = {opts = o, pool = {}, roads = C.newGrid(cellSize), built = C.newGrid(cellSize), lines = {}, k = 0, out = {}, reachOut = 0.0, walkWide = 0.0, seed = o.seed or 1}
+    local job = {opts = o, pool = {}, roads = C.newGrid(cellSize), built = builtGrid(), lines = {}, k = 0, out = {}, reachOut = 0.0, walkWide = 0.0, seed = o.seed or 1}
     for _, e in ipairs(pool) do
         local shape = e.t and shapeOf(e.t)
         if shape then
@@ -616,7 +692,7 @@ local function newJob(targets, obstacles, pool, opts)
     local function add(id, target)
         if seen[id] then
             if target and not seen[id].target then
-                seen[id].target    = true
+                seen[id].target = true
                 job.lines[#job.lines + 1] = seen[id].line
             end
             return
@@ -635,11 +711,7 @@ local function newJob(targets, obstacles, pool, opts)
     for _, id in ipairs(targets) do add(id, true) end
     for _, id in ipairs(obstacles) do add(id, false) end
     job.reachOut = wide + o.setback + 1.0
-    for _, poly in ipairs(existing()) do
-        local lx, ly, hx, hy = boxOf(poly)
-        C.gridAdd(job.built, poly, lx, ly, hx, hy)
-    end
-    job.length = 0.0
+    job.length   = 0.0
     for _, l in ipairs(job.lines) do job.length = job.length + l.len end
     job.total = #job.lines * 2
     return job
@@ -720,7 +792,10 @@ local function sideRun(job, line, r)
                 if entry then lot, span = lotAt(job, line, s, entry, k) end
                 if lot and lot.corner then
                     local again = fresh(e, rng(seed + t * 7919), {along = along, deep = deep, k = k, corner = lot.corner})
-                    if again and sameShape(again.shape, entry.shape) then entry = again end
+                    if again and sameShape(again.shape, entry.shape) then
+                        entry    = again
+                        lot.base = M.baseAt(entry.shape, lot.at, lot.yaw, lot.base) or lot.base
+                    end
                 end
             end
             if lot then break end
@@ -733,9 +808,11 @@ local function sideRun(job, line, r)
         job.gapNow = nil
         if lot then
             lot.name, lot.t = entry.name, entry.t
+            lot.top         = lot.base + entry.shape.hi
+            for _, poly in ipairs(lot.polys) do poly.top = lot.top end
             job.out[#job.out + 1] = lot
             remember(job, lot.polys)
-            tight = entry.t.street == true
+            tight = entry.t.street == true or gap == 0.0
             s     = s + span + (tight and 0.0 or gap)
         elseif tight then
             tight = false
@@ -842,7 +919,7 @@ end
 
 local function bent(id)
     for _, fid in ipairs(B.group(id)) do
-        local d = B.dataOf(fid)
+        local d = B.peek(fid)
         if d and d.straight then return true end
     end
     return false
@@ -874,37 +951,31 @@ local function bendBuilding(id)
     local r, cross = radius(line, s + aLo, s + aHi)
     if cross < 0 and r < foldRatio * far then return nil, "the road bends too tightly for this building" end
     local changes = {}
-    for _, f in ipairs(floors) do
-        local raw    = f.raw
-        local ax, ay = raw[#raw][1] - raw[1][1], raw[#raw][2] - raw[1][2]
-        local l      = math.sqrt(ax * ax + ay * ay)
-        local list   = (l > 1e-9 and math.abs((ax * tx + ay * ty) / l) > parallel) and resample(raw) or raw
-        local out    = {}
-        for _, q in ipairs(list) do
-            local a, d           = (q[1] - qx) * tx + (q[2] - qy) * ty, (q[1] - qx) * nx + (q[2] - qy) * ny
-            local px, py, mx, my = along(line, s + a)
-            out[#out + 1] = {px + mx * d, py + my * d, q[3], q[4], q[5], q[6], q[7], q[8]}
-        end
-        local data    = B.dataOf(f.id) or B.newData(nil)
-        local was     = B.encode(data)
-        data.straight = raw
-        changes[#changes + 1] = {id = f.id, old = raw, new = out, oldData = was, newData = B.encode(data)}
+    local function place(x, y)
+        local a, d           = (x - qx) * tx + (y - qy) * ty, (x - qx) * nx + (y - qy) * ny
+        local px, py, mx, my = along(line, s + a)
+        return px + mx * d, py + my * d
     end
-    B.reshape(changes, "MageBend")
+    local function follows(ax, ay)
+        local l = math.sqrt(ax * ax + ay * ay)
+        return l > 1e-9 and math.abs((ax * tx + ay * ty) / l) > parallel
+    end
+    for _, f in ipairs(floors) do
+        changes[#changes + 1] = B.ringBend(f.id, place, follows, piece)
+    end
+    B.reform(changes, "MageBend")
     return true
 end
 
 local function straighten(id)
     local changes = {}
     for _, fid in ipairs(B.group(id)) do
-        local data = B.dataOf(fid)
+        local data = B.peek(fid)
         if data and data.straight then
-            local was, back = B.encode(data), data.straight
-            data.straight   = nil
-            changes[#changes + 1] = {id = fid, old = B.rawNodes(fid), new = back, oldData = was, newData = B.encode(data)}
+            changes[#changes + 1] = B.ringBack(fid)
         end
     end
-    B.reshape(changes, "MageStraighten")
+    B.reform(changes, "MageStraighten")
     return #changes > 0
 end
 
@@ -912,14 +983,130 @@ end
 -- PUBLIC API
 -- =============================================================================
 
-M.defaults   = defaults
-M.rng        = rng
-M.shapeOf    = shapeOf
-M.outline    = outline
-M.roadOf     = roadOf
-M.drivable   = drivable
-M.obstacles  = obstacles
-M.standOn    = standOn
+M.defaults  = defaults
+M.rng       = rng
+M.shapeOf   = shapeOf
+M.outline   = outline
+M.facing    = facing
+M.extents   = extents
+M.roadOf    = roadOf
+M.edgeLines = {world = nil, list = {}}
+M.lines = function()
+    local E = M.edgeLines
+    if E.world ~= C.world() then
+        E.world, E.list = C.world(), {}
+        for _, id in ipairs(drivable()) do
+            local line = roadOf(id)
+            if line then
+                local lx, ly, hx, hy = math.huge, math.huge, -math.huge, -math.huge
+                for _, q in ipairs(line.pts) do lx, ly, hx, hy = math.min(lx, q[1] - q[4]), math.min(ly, q[2] - q[4]), math.max(hx, q[1] + q[4]), math.max(hy, q[2] + q[4]) end
+                line.box            = {lx, ly, hx, hy}
+                E.list[#E.list + 1] = line
+            end
+        end
+    end
+    return E.list, E.world
+end
+M.roadEdge = function(x, y, reach)
+    local E           = {list = M.lines()}
+    local best, bestD = nil, reach
+    for _, line in ipairs(E.list) do
+        local bx = line.box
+        if x > bx[1] - reach and x < bx[3] + reach and y > bx[2] - reach and y < bx[4] + reach then
+            for i = 2, #line.pts do
+                local a, b = line.pts[i - 1], line.pts[i]
+                local d    = math.abs(segDist(x, y, {ax = a[1], ay = a[2], bx = b[1], by = b[2]}) - math.max(a[4], b[4]))
+                if d < bestD then best, bestD = {a = a, b = b}, d end
+            end
+        end
+    end
+    if not best then return nil end
+    local a, b   = best.a, best.b
+    local tx, ty = b[1] - a[1], b[2] - a[2]
+    local l      = math.max(1e-9, math.sqrt(tx * tx + ty * ty))
+    tx, ty       = tx / l, ty / l
+    local u      = math.max(0.0, math.min(l, (x - a[1]) * tx + (y - a[2]) * ty))
+    local f      = u / l
+    local cx, cy = a[1] + tx * u, a[2] + ty * u
+    local hw     = a[4] + (b[4] - a[4]) * f
+    local sgn    = ((x - cx) * -ty + (y - cy) * tx >= 0) and 1.0 or -1.0
+    local nx, ny = -ty * sgn, tx * sgn
+    return {x = cx + nx * hw, y = cy + ny * hw, z = a[3] + (b[3] - a[3]) * f, nx = nx, ny = ny}
+end
+M.inRoad = function(p, skip)
+    for _, line in ipairs(M.lines()) do
+        local bx = line.box
+        if line.id ~= skip and p.x > bx[1] and p.x < bx[3] and p.y > bx[2] and p.y < bx[4] then
+            for i = 2, #line.pts do
+                local a, b   = line.pts[i - 1], line.pts[i]
+                local dx, dy = b[1] - a[1], b[2] - a[2]
+                local l2     = dx * dx + dy * dy
+                local t      = (l2 > 1e-12) and ((p.x - a[1]) * dx + (p.y - a[2]) * dy) / l2 or -1.0
+                if t >= 0.0 and t <= 1.0 and math.abs(a[3] + (b[3] - a[3]) * t - p.z) < M.roadGap then
+                    local ex, ey = a[1] + dx * t - p.x, a[2] + dy * t - p.y
+                    if math.sqrt(ex * ex + ey * ey) < a[4] + (b[4] - a[4]) * t then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+M.roadGap   = 3.0
+M.drivable  = drivable
+M.obstacles = obstacles
+M.standOn   = standOn
+M.builtOn   = builtOn
+M.doorAt    = doorAt
+M.groundAt  = groundAt
+M.terrainAt = terrainAt
+M.walkTop   = walkTop
+M.reachAt   = function(x, y, out)
+    local list = {}
+    local w    = walks()
+    local ex   = x + out.x * outMost
+    local ey   = y + out.y * outMost
+    for _, sg in ipairs(C.gridNear(w.grid, math.min(x, ex), math.min(y, ey), math.max(x, ex), math.max(y, ey))) do
+        if sg.need == w.ver[sg.id] then list[#list + 1] = sg end
+    end
+    local from, to = nil, nil
+    for k = 0, math.floor(outMost / outStep) do
+        local px, py, on = x + out.x * k * outStep, y + out.y * k * outStep, false
+        for _, sg in ipairs(list) do on = on or segDist(px, py, sg) <= sg.half end
+        if on then
+            from, to = from or k * outStep, k * outStep
+        elseif from then
+            break
+        end
+    end
+    if from then return (from + to) / 2.0 end
+    local z = terrainAt(x, y)
+    for k = 1, z and math.floor(outMost / outStep) or 0 do
+        if M.inRoad(vec3(x + out.x * k * outStep, y + out.y * k * outStep, z)) then return k * outStep / 2.0 end
+    end
+    return nil
+end
+M.doorGround = function(spot, zref, skip)
+    if not spot then return nil end
+    local tx, ty = -spot.out.y, spot.out.x
+    local best   = nil
+    for _, d in ipairs({-0.5, 0.0, 0.5}) do
+        local x = spot.x + spot.out.x * doorOut + tx * d * spot.w
+        local y = spot.y + spot.out.y * doorOut + ty * d * spot.w
+        local z = groundAt(x, y, zref, skip)
+        local w = z and walkTop(x + spot.out.x * walkOut, y + spot.out.y * walkOut)
+        z       = w and math.max(z, w) or z
+        if z then best = best and math.max(best, z) or z end
+    end
+    return best
+end
+M.baseAt = function(shape, at, yaw, zref, skip)
+    local best = nil
+    for _, d in ipairs(shape and (shape.doors or {shape.door}) or {}) do
+        local z = M.doorGround(spotAt(d, at, yaw), zref, skip)
+        if z then best = best and math.max(best, z) or z end
+    end
+    return best and best + (shape.rise or 0.0)
+end
 M.castPast   = castPast
 M.newJob     = newJob
 M.stepJob    = stepJob
@@ -928,5 +1115,11 @@ M.bent       = bent
 M.bend       = bendBuilding
 M.straighten = straighten
 M.fresh      = fresh
+M.freeEnds   = function(job, lot, lower)
+    local own = {}
+    for _, poly in ipairs(lot.polys) do own[poly] = true end
+    return freeEnds(lot.t, lot.at, lot.yaw, lot.top, job.built, own, lower)
+end
+M.freeAlone = function(t, at, yaw, top, lower) return freeEnds(t, at, yaw, top, t.endKeys and builtGrid(), nil, lower) end
 
 return M

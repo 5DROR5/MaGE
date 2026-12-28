@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - geometry settings
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -16,10 +16,16 @@ M.zOffset   = 0.0
 M.faceSign  = -1
 
 M.smoothing = {
-    segLen     = 0.75,
-    maxTurnDeg = 4.0,
-    minTail    = 0.25,
-    pinch      = true,
+    segLen      = 0.75,
+    maxTurnDeg  = 4.0,
+    minTail     = 0.25,
+    pinch       = true,
+    unfoldReach = 6.0,
+    unfoldMin   = 0.01,
+    unfoldCos   = 0.7,
+    groundStep  = 0.5,
+    groundTol   = 0.1,
+    groundDepth = 12,
 }
 
 M.cr = {
@@ -54,12 +60,20 @@ M.decal = {
     seamWeld      = 0.05,
     fanMinTurnDeg = 18.0,
     fanMaxReach   = 8.0,
+    flareMin      = 0.05,
+    flareMax      = 8.0,
+    flareGap      = 1.0,
+    flareHold     = 1.5,
+    flareCos      = 0.94,
+    flareProbe    = 0.3,
+    flareSlope    = 0.08,
     surfUp        = 0.3,
     surfDown      = 50.0,
     surfGap       = 0.1,
     surfMinNz     = 0.5,
     surfStep      = 0.5,
     surfSlope     = 0.2,
+    groundUp      = 0.6,
 }
 
 M.fillet = {

@@ -1,0 +1,948 @@
+{
+ "version": 1,
+ "sets": {
+  "it": {
+   "label": "Italian",
+   "metric": true,
+   "front": "-y",
+   "itemFront": "-y",
+   "stopShare": 0.55,
+   "signs": {
+    "zebra": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_zebra.dae",
+    "give_way": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_give_way.dae",
+    "stop": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_stop.dae",
+    "one_way": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_one_way.dae",
+    "no_entry": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_noentry.dae",
+    "dead_end": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_dead_end.dae",
+    "arrow_left": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_arrow_left.dae",
+    "arrow_right": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_arrow_right.dae",
+    "bend_left": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_bend_l.dae",
+    "bend_right": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_bend_r.dae",
+    "doublebend_left": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_doublebend_l.dae",
+    "doublebend_right": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_warn_doublebend_r.dae",
+    "roundabout": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_roundabout.dae"
+   },
+   "speed": {
+    "30": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_speed_30.dae",
+    "50": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_speed_50.dae",
+    "60": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_speed_60.dae",
+    "80": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_speed_80.dae",
+    "90": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_speed_90.dae",
+    "100": "/art/shapes/garage_and_dealership/Clutter/italy_traf_sign_speed_100.dae"
+   },
+   "shelter": [
+    {
+     "shape": "/art/shapes/objects/s_busstop_it.dae",
+     "front": "-x"
+    }
+   ],
+   "pole": [
+    {
+     "shape": "/art/shapes/objects/s_sign_busstop.dae",
+     "front": "+x"
+    }
+   ],
+   "bins": [
+    {
+     "shape": "/art/shapes/garage_and_dealership/Clutter/italy_clutter_bin.DAE",
+     "front": "+x"
+    },
+    {
+     "shape": "/levels/italy/art/shapes/buildings/italy_clutter_wood_bin.DAE",
+     "front": "+x"
+    },
+    {
+     "shape": "/levels/italy/art/shapes/buildings/italy_clutter_dog_bin.DAE",
+     "front": "-y"
+    },
+    {
+     "shape": "/art/shapes/garage_and_dealership/Clutter/italy_city_extras_trash_bin.dae",
+     "front": "+y",
+     "lift": -0.5
+    }
+   ],
+   "props": [
+    "/levels/italy/art/shapes/buildings/italy_clutter_pwood_bench.DAE",
+    "/levels/italy/art/shapes/buildings/italy_clutter_bench_wplant.DAE",
+    "/levels/italy/art/shapes/misc/italy_planter_square_1.dae",
+    {
+     "shape": "/levels/italy/art/shapes/buildings/italy_city_tree_pot.dae",
+     "with": {
+      "list": [
+       "/levels/italy/art/shapes/trees/trees_italy/scraggly_2.dae",
+       "/levels/italy/art/shapes/trees/trees_italy/cypress_tree.dae"
+      ],
+      "lift": 0.1
+     }
+    },
+    "/levels/italy/art/shapes/buildings/italy_city_tree_pot_wplant.dae",
+    "/levels/italy/art/shapes/buildings/italy_clutter_mailboxstand.DAE",
+    "/levels/italy/art/shapes/buildings/charging_station_a.DAE"
+   ],
+   "lamps": {
+    "share": 0.3,
+    "both": 0.45,
+    "types": [
+     {
+      "shape": "/assets/meshes/props/urban/lighting/s_streetlamp_sidewalk_01.dae",
+      "front": "+y",
+      "edge": 1.0
+     },
+     {
+      "shape": "/assets/meshes/props/urban/lighting/s_lamp_post_street_single_01.dae",
+      "front": "-y",
+      "edge": 0.6
+     },
+     {
+      "shape": "/assets/meshes/props/urban/lighting/s_lamp_post_single_highway_01.dae",
+      "front": "+y",
+      "edge": 1.0,
+      "wide": true
+     }
+    ]
+   },
+   "trees": {
+    "share": 0.18,
+    "gap": 12,
+    "list": [
+     "/assets/meshes/foliage/trees_library/oak/tree_oak_sml_a.dae",
+     "/assets/meshes/foliage/trees_library/oak/tree_oak_sml_b.dae",
+     "/assets/meshes/foliage/trees_library/beech/tree_beech_small_b.dae",
+     "/assets/meshes/foliage/trees_library/beech/tree_beech_small_c.dae",
+     "/assets/meshes/foliage/trees_library/beech/tree_beech_small_d.dae",
+     "/assets/meshes/foliage/trees_library/birch/tree_aspen_small_a.dae",
+     "/assets/meshes/foliage/trees_library/birch/tree_aspen_small_b.dae",
+     "/assets/meshes/foliage/trees_library/birch/tree_aspen_small_c.dae",
+     "/assets/meshes/foliage/trees_library/birch/tree_aspen_small_d.dae"
+    ],
+    "all": [
+     "/levels/italy/art/shapes/trees/trees_italy/holm_oak_city_tall.dae",
+     "/levels/italy/art/shapes/trees/trees_italy/holm_oak_city_small.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_oak/oak_b.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_palm/fanpalm_slim.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_palm/palm_medium.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_palm/palm_small.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_palm/palm_tall.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/tro_tree_2_medium.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/tro_tree_2_tall_02.dae"
+    ],
+    "pit": [
+     "/levels/italy/art/shapes/buildings/italy_city_tree_pot_small.dae"
+    ]
+   },
+   "utility": {
+    "boxGap": 120,
+    "boxes": [
+     [
+      "/levels/italy/art/shapes/buildings/electric_box_small.DAE",
+      "/levels/italy/art/shapes/buildings/electric_box_big.DAE"
+     ]
+    ],
+    "boxFront": "+y",
+    "hydrantGap": 150,
+    "hydrants": [
+     {
+      "shape": "/levels/italy/art/shapes/buildings/italy_clutter_fire_hydrant.DAE",
+      "front": "-y"
+     }
+    ]
+   },
+   "cafe": {
+    "chance": 0.25,
+    "tables": [
+     "/levels/italy/art/shapes/buildings/italy_clutter_round_mtable.DAE",
+     "/levels/italy/art/shapes/buildings/italy_clutter_ptable.DAE",
+     "/levels/italy/art/shapes/buildings/italy_clutter_round_ptable.DAE"
+    ],
+    "chairs": [
+     {
+      "shape": "/levels/italy/art/shapes/buildings/italy_clutter_metal_chair.DAE",
+      "front": "-y"
+     },
+     {
+      "shape": "/levels/italy/art/shapes/buildings/italy_clutter_plastic_chair_a.DAE",
+      "front": "-y"
+     },
+     {
+      "shape": "/levels/italy/art/shapes/buildings/italy_clutter_plastic_chair_b.DAE",
+      "front": "-y"
+     }
+    ],
+    "umbrellas": [
+     "/levels/italy/art/shapes/buildings/italy_clutter_big_umbrella_a.DAE",
+     {
+      "shape": "/levels/italy/art/shapes/buildings/italy_clutter_big_umbrella_b.DAE",
+      "front": "+y"
+     }
+    ],
+    "umbrellaShare": 0.15
+   },
+   "bollards": {
+    "share": 0.25,
+    "gap": 1.0,
+    "count": [
+     3,
+     6
+    ],
+    "list": [
+     "/levels/italy/art/shapes/buildings/italy_bollard_small.dae"
+    ]
+   },
+   "waste": {
+    "list": [
+     {
+      "shape": "/levels/italy/art/shapes/buildings/italy_clutter_dumpster.DAE",
+      "front": "-y"
+     },
+     {
+      "shape": "/levels/italy/art/shapes/buildings/italy_clutter_sorting_bin.DAE",
+      "front": "-y"
+     },
+     {
+      "shape": "/art/shapes/garage_and_dealership/Clutter/italy_clutter_metal_bin.DAE",
+      "front": "+y"
+     },
+     {
+      "shape": "/art/shapes/garage_and_dealership/Clutter/italy_clutter_big_dustbin.DAE",
+      "front": "+y"
+     }
+    ],
+    "extras": [
+     "/art/shapes/garage_and_dealership/Clutter/ind_pallet_cardboard.DAE"
+    ],
+    "count": [
+     2,
+     5
+    ]
+   },
+   "tune": {
+    "lamps": {
+     "share": 90,
+     "both": 45,
+     "lo": 18,
+     "hi": 30
+    },
+    "trees": {
+     "share": 12,
+     "lo": 10,
+     "hi": 14,
+     "pit": 50
+    },
+    "boxes": {
+     "share": 30,
+     "lo": 84,
+     "hi": 156
+    },
+    "hydrants": {
+     "share": 40,
+     "lo": 105,
+     "hi": 195
+    },
+    "cafe": {
+     "share": 8,
+     "lo": 40,
+     "hi": 90
+    },
+    "bollards": {
+     "share": 10,
+     "lo": 3,
+     "hi": 6,
+     "gap": 1
+    },
+    "bins": {
+     "share": 40,
+     "lo": 60,
+     "hi": 140
+    },
+    "waste": {
+     "share": 30,
+     "lo": 120,
+     "hi": 250
+    },
+    "props": {
+     "share": 30,
+     "lo": 50,
+     "hi": 120
+    },
+    "areas": {
+     "share": 20,
+     "boost": 100
+    },
+    "power": {
+     "share": 0,
+     "lo": 28,
+     "hi": 36,
+     "cross": 15
+    }
+   },
+   "power": {
+    "poles": [
+     {
+      "shape": "/art/shapes/common/power_lines_procedural/electric_pole_wood_old_01.dae",
+      "front": "+x",
+      "edge": 0.4,
+      "arms": [
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -0.523,
+          0.004,
+          9.21
+         ]
+        ]
+       },
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -0.63,
+          -0.125,
+          7.245
+         ],
+         [
+          0.669,
+          -0.125,
+          7.245
+         ]
+        ]
+       },
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -0.581,
+          -0.13,
+          6.193
+         ],
+         [
+          -0.231,
+          -0.13,
+          6.193
+         ],
+         [
+          0.269,
+          -0.13,
+          6.193
+         ],
+         [
+          0.619,
+          -0.13,
+          6.193
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "shape": "/art/shapes/common/power_lines_procedural/electric_pole_wood_old_02.dae",
+      "front": "+x",
+      "edge": 0.4,
+      "arms": [
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -0.581,
+          -0.003,
+          7.228
+         ],
+         [
+          -0.231,
+          -0.003,
+          7.228
+         ],
+         [
+          0.269,
+          -0.003,
+          7.228
+         ],
+         [
+          0.619,
+          -0.003,
+          7.228
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "shape": "/art/shapes/common/power_lines_procedural/metal_pole_indus_old_01.dae",
+      "front": "-x",
+      "edge": 0.4,
+      "arms": [
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -0.471,
+          0.194,
+          7.543
+         ]
+        ]
+       },
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -0.47,
+          0.194,
+          7.243
+         ]
+        ]
+       },
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -0.469,
+          0.194,
+          6.944
+         ]
+        ]
+       },
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -0.467,
+          0.194,
+          6.644
+         ]
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "us": {
+   "label": "American",
+   "metric": false,
+   "front": "-y",
+   "itemFront": "-y",
+   "stopShare": 1.0,
+   "signs": {
+    "stop": "/levels/east_coast_usa/art/shapes/signs_usa/sign_stop.dae",
+    "give_way": "/levels/east_coast_usa/art/shapes/signs_usa/sign_yield.dae",
+    "arrow_left": "/levels/east_coast_usa/art/shapes/signs_usa/sign_chevron_left.dae",
+    "arrow_right": "/levels/east_coast_usa/art/shapes/signs_usa/sign_chevron_right.dae",
+    "bend_left": "/levels/east_coast_usa/art/shapes/signs_usa/sign_bend_left.dae",
+    "bend_right": "/levels/east_coast_usa/art/shapes/signs_usa/sign_bend_right.dae",
+    "doublebend_left": "/levels/east_coast_usa/art/shapes/signs_usa/sign_sbend_left.dae",
+    "doublebend_right": "/levels/east_coast_usa/art/shapes/signs_usa/sign_sbend_right.dae"
+   },
+   "speed": {
+    "25": "/levels/west_coast_usa/art/shapes/objects/sign_speed25.dae",
+    "40": "/levels/east_coast_usa/art/shapes/signs_usa/sign_speedlimit_40.dae",
+    "50": "/levels/east_coast_usa/art/shapes/signs_usa/sign_speedlimit_50.dae"
+   },
+   "shelter": [
+    {
+     "shape": "/art/shapes/objects/s_busstop_wcu.dae",
+     "front": "-x"
+    },
+    {
+     "shape": "/art/shapes/objects/s_busstop_ecu.dae",
+     "front": "-x"
+    },
+    {
+     "shape": "/art/shapes/objects/s_busstop_wcu_03.dae",
+     "front": "-x"
+    }
+   ],
+   "pole": [
+    {
+     "shape": "/art/shapes/objects/s_sign_busstop.dae",
+     "front": "+x"
+    }
+   ],
+   "bins": [
+    "/levels/east_coast_usa/art/shapes/clutter/clutter_city_bin_round.dae",
+    "/levels/east_coast_usa/art/shapes/misc/garbage_bin_a.dae"
+   ],
+   "props": [
+    "/levels/east_coast_usa/art/shapes/clutter/clutter_city_bench_wood.dae",
+    {
+     "shape": "/levels/east_coast_usa/art/shapes/clutter/clutter_city_bike_stand.dae",
+     "front": "+x"
+    },
+    {
+     "shape": "/levels/west_coast_usa/art/shapes/objects/planterbox.dae",
+     "front": "-x"
+    },
+    "/levels/west_coast_usa/art/shapes/objects/postbox_blue.dae"
+   ],
+   "lamps": {
+    "share": 0.3,
+    "both": 0.2,
+    "types": [
+     {
+      "shape": "/levels/west_coast_usa/art/shapes/objects/lamp4.dae",
+      "front": "-x",
+      "edge": 1.0
+     },
+     {
+      "shape": "/levels/west_coast_usa/art/shapes/objects/pole_light_single.dae",
+      "front": "+x",
+      "edge": 1.2,
+      "wide": true
+     }
+    ]
+   },
+   "trees": {
+    "share": 0.15,
+    "gap": 12,
+    "list": [
+     "/levels/west_coast_usa/art/shapes/trees/trees_oak/oak_b.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_oak/oak_c.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_oak/oak_d.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_cypress/cypress_tree.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_palm/fanpalm_slim.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_palm/fanpalm_tall.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_palm/fanpalm_short.dae"
+    ],
+    "all": [
+     "/levels/west_coast_usa/art/shapes/trees/trees_oak/oak_a.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_palm/fanpalm_full.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_palm/fanpalm_skirt.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_eucalyptus/eucalyptus_tall.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_eucalyptus/eucalyptus_double.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_conifer/redwood_broad.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_conifer/redwood_tall.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_conifer/redwood_split.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_conifer/pine_radiata_small.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_conifer/pine_radiata_large.dae",
+     "/levels/west_coast_usa/art/shapes/trees/trees_conifer/pine_radiata_weathered.dae",
+     "/levels/west_coast_usa/art/shapes/trees/spanishbayonet1.dae",
+     "/levels/west_coast_usa/art/shapes/trees/spanishbayonet2.dae",
+     "/assets/meshes/foliage/trees_library/oak/tree_oak_sml_a.dae",
+     "/assets/meshes/foliage/trees_library/oak/tree_oak_sml_b.dae",
+     "/assets/meshes/foliage/trees_library/beech/tree_beech_small_b.dae",
+     "/assets/meshes/foliage/trees_library/beech/tree_beech_small_c.dae",
+     "/assets/meshes/foliage/trees_library/beech/tree_beech_small_d.dae",
+     "/assets/meshes/foliage/trees_library/birch/tree_aspen_small_a.dae",
+     "/assets/meshes/foliage/trees_library/birch/tree_aspen_small_b.dae",
+     "/assets/meshes/foliage/trees_library/birch/tree_aspen_small_c.dae",
+     "/assets/meshes/foliage/trees_library/birch/tree_aspen_small_d.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_palm/palm_medium.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_palm/palm_small.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_palm/palm_tall.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/tro_tree_2_medium.dae",
+     "/levels/jungle_rock_island/art/shapes/trees/trees_tropical_2/tro_tree_2_tall_02.dae"
+    ],
+    "pit": []
+   },
+   "utility": {
+    "boxGap": 0,
+    "boxes": [
+     [
+      {
+       "shape": "/levels/west_coast_usa/art/shapes/objects/trafficlightbox_green.dae",
+       "front": "+x"
+      }
+     ]
+    ],
+    "boxFront": "+y",
+    "hydrantGap": 120,
+    "hydrants": [
+     {
+      "shape": "/levels/west_coast_usa/art/shapes/objects/hydrant1.dae",
+      "front": "+y"
+     }
+    ]
+   },
+   "cafe": {
+    "chance": 0.0,
+    "tables": [],
+    "chairs": [],
+    "umbrellas": [],
+    "umbrellaShare": 0.0
+   },
+   "bollards": {
+    "share": 0.7,
+    "gap": 2.0,
+    "count": [
+     3,
+     5
+    ],
+    "list": [
+     "/levels/west_coast_usa/art/shapes/objects/bollard_yellow.dae",
+     "/levels/west_coast_usa/art/shapes/objects/bollard_hoop_red.dae",
+     "/levels/west_coast_usa/art/shapes/objects/bollard_hoop_grey.dae"
+    ]
+   },
+   "waste": {
+    "list": [
+     "/art/shapes/garage_and_dealership/Clutter/plastic_can_small.DAE"
+    ],
+    "extras": [
+     "/art/shapes/garage_and_dealership/Clutter/cbbox_new_a.DAE",
+     "/art/shapes/garage_and_dealership/Clutter/cbbox_new_b.DAE",
+     "/art/shapes/garage_and_dealership/Clutter/cbbox_medium_dirt.DAE"
+    ],
+    "count": [
+     1,
+     3
+    ]
+   },
+   "tune": {
+    "lamps": {
+     "share": 90,
+     "both": 20,
+     "lo": 22,
+     "hi": 35
+    },
+    "trees": {
+     "share": 12,
+     "lo": 10,
+     "hi": 14,
+     "pit": 0
+    },
+    "boxes": {
+     "share": 30,
+     "lo": 84,
+     "hi": 156
+    },
+    "hydrants": {
+     "share": 60,
+     "lo": 85,
+     "hi": 155
+    },
+    "cafe": {
+     "share": 0,
+     "lo": 40,
+     "hi": 90
+    },
+    "bollards": {
+     "share": 10,
+     "lo": 3,
+     "hi": 5,
+     "gap": 2
+    },
+    "bins": {
+     "share": 40,
+     "lo": 60,
+     "hi": 140
+    },
+    "waste": {
+     "share": 30,
+     "lo": 120,
+     "hi": 250
+    },
+    "props": {
+     "share": 30,
+     "lo": 50,
+     "hi": 120
+    },
+    "areas": {
+     "share": 20,
+     "boost": 100
+    },
+    "power": {
+     "share": 70,
+     "lo": 32,
+     "hi": 42,
+     "cross": 15
+    }
+   },
+   "power": {
+    "poles": [
+     {
+      "shape": "/levels/west_coast_usa/art/shapes/objects/powerpole1.dae",
+      "front": "+x",
+      "edge": 0.5,
+      "arms": [
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          18.23
+         ],
+         [
+          1.448,
+          -0.26,
+          18.23
+         ],
+         [
+          -1.436,
+          0.219,
+          18.222
+         ],
+         [
+          1.448,
+          0.219,
+          18.222
+         ]
+        ]
+       },
+       {
+        "kind": "any",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          15.845
+         ],
+         [
+          1.448,
+          -0.26,
+          15.845
+         ]
+        ]
+       },
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          13.352
+         ],
+         [
+          1.448,
+          -0.26,
+          13.352
+         ]
+        ]
+       },
+       {
+        "kind": "thick",
+        "pts": [
+         [
+          -1.436,
+          0.252,
+          12.804
+         ],
+         [
+          1.448,
+          0.252,
+          12.804
+         ]
+        ]
+       },
+       {
+        "kind": "thick",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          10.184
+         ],
+         [
+          1.448,
+          -0.26,
+          10.184
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "shape": "/levels/west_coast_usa/art/shapes/objects/powerpole2.dae",
+      "front": "+x",
+      "edge": 0.5,
+      "arms": [
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          20.159
+         ],
+         [
+          1.448,
+          -0.26,
+          20.159
+         ]
+        ]
+       },
+       {
+        "kind": "any",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          17.423
+         ],
+         [
+          1.448,
+          -0.26,
+          17.423
+         ]
+        ]
+       },
+       {
+        "kind": "any",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          14.518
+         ],
+         [
+          1.448,
+          -0.26,
+          14.518
+         ]
+        ]
+       },
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          11.026
+         ],
+         [
+          1.448,
+          -0.26,
+          11.026
+         ]
+        ]
+       },
+       {
+        "kind": "thick",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          10.184
+         ],
+         [
+          1.448,
+          -0.26,
+          10.184
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "shape": "/levels/west_coast_usa/art/shapes/objects/powerpole3.dae",
+      "front": "+x",
+      "edge": 0.5,
+      "arms": [
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          20.159
+         ],
+         [
+          1.448,
+          -0.26,
+          20.159
+         ]
+        ]
+       },
+       {
+        "kind": "any",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          18.062
+         ],
+         [
+          1.448,
+          -0.26,
+          18.062
+         ]
+        ]
+       },
+       {
+        "kind": "any",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          16.079
+         ],
+         [
+          1.448,
+          -0.26,
+          16.079
+         ]
+        ]
+       },
+       {
+        "kind": "any",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          12.721
+         ],
+         [
+          1.448,
+          -0.26,
+          12.721
+         ]
+        ]
+       },
+       {
+        "kind": "thick",
+        "pts": [
+         [
+          -1.436,
+          -0.26,
+          10.184
+         ],
+         [
+          1.448,
+          -0.26,
+          10.184
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "shape": "/levels/west_coast_usa/art/shapes/objects/powerpole4.dae",
+      "front": "-y",
+      "edge": 0.4,
+      "arms": [
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          0.0,
+          -0.84,
+          13.32
+         ]
+        ]
+       },
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          0.0,
+          -0.84,
+          12.52
+         ]
+        ]
+       },
+       {
+        "kind": "thin",
+        "pts": [
+         [
+          0.0,
+          -0.84,
+          11.72
+         ]
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

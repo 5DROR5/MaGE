@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - trims built from a section: swept along the wall, stretched up a corner, or made stone by stone
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -78,8 +78,8 @@ local function find(name)
 end
 
 local function of(key, dae)
-    local name     = nameOf(dae)
-    local p, kind  = find(name)
+    local name    = nameOf(dae)
+    local p, kind = find(name)
     if not p or (p.use ~= key and not (p.uses and p.uses[key])) then
         name    = defaults[key]
         p, kind = find(name)
@@ -92,13 +92,13 @@ local function list(key)
         names = {}
         for _, group in ipairs({Profiles.lines, Profiles.uprights, Profiles.quoins}) do
             for name, p in pairs(group) do
-                names[p.use]                  = names[p.use] or {}
+                names[p.use] = names[p.use] or {}
                 names[p.use][#names[p.use] + 1] = name
             end
         end
         for name, p in pairs(flats) do
             for use in pairs(p.uses) do
-                names[use]                = names[use] or {}
+                names[use] = names[use] or {}
                 names[use][#names[use] + 1] = name
             end
         end
@@ -145,9 +145,9 @@ local function bucket(bk, key, mat, two)
     local id = key .. "|" .. mat
     local sm = bk[id]
     if not sm then
-        sm                = {verts = {}, normals = {}, uvs = {}, uvs2 = two and {} or nil, faces = {}, material = mat, module = true, way = key}
-        bk[id]            = sm
-        bk.order          = bk.order or {}
+        sm = {verts = {}, normals = {}, uvs = {}, uvs2 = two and {} or nil, faces = {}, material = mat, module = true, way = key}
+        bk[id] = sm
+        bk.order = bk.order or {}
         bk.order[#bk.order + 1] = id
     end
     return sm
@@ -254,10 +254,10 @@ local function capOf(p)
             if not seen[k0] and (pass == 2 or degree(k0) == 1) then
                 local chain, k = {}, k0
                 while k and not seen[k] do
-                    seen[k]          = true
+                    seen[k] = true
                     chain[#chain + 1] = {k = k, q = nodes[k]}
-                    local nxt        = nil
-                    local cand       = tableKeysSorted(links[k])
+                    local nxt  = nil
+                    local cand = tableKeysSorted(links[k])
                     for _, j in ipairs(cand) do
                         if not seen[j] then
                             nxt = j
@@ -434,10 +434,10 @@ local function chains(segs)
                 grow = false
                 for _, j in ipairs(ends[spot(line[#line])] or {}) do
                     if not used[j] then
-                        used[j]          = true
-                        local a, b       = segs[j][1], segs[j][2]
-                        line[#line + 1]  = (spot(a) == spot(line[#line])) and b or a
-                        grow             = true
+                        used[j] = true
+                        local a, b = segs[j][1], segs[j][2]
+                        line[#line + 1] = (spot(a) == spot(line[#line])) and b or a
+                        grow = true
                         break
                     end
                 end
@@ -457,8 +457,8 @@ local function clip(bk, tmp, gaps)
         for k = 1, #sm.faces, 3 do
             local poly = {}
             for j = 0, 2 do
-                local f      = sm.faces[k + j]
-                poly[j + 1]  = {p = sm.verts[f.v + 1], n = sm.normals[f.n + 1], uv = sm.uvs[f.u + 1], uv2 = sm.uvs2 and sm.uvs2[f.u + 1]}
+                local f = sm.faces[k + j]
+                poly[j + 1] = {p = sm.verts[f.v + 1], n = sm.normals[f.n + 1], uv = sm.uvs[f.u + 1], uv2 = sm.uvs2 and sm.uvs2[f.u + 1]}
             end
             local pieces = {poly}
             for _, g in ipairs(gaps) do
@@ -596,7 +596,7 @@ local function prism(bk, mat, rings, c, u0, two, uv2)
             local e      = vec3(b.x - a.x, b.y - a.y, 0)
             local side   = vec3(e.y, -e.x, 0):normalized()
             if ccw < 0 then side = side * -1.0 end
-            local n      = (vec3(b.x - a.x, b.y - a.y, 0):cross(vec3(c2.x - a.x, c2.y - a.y, hi.z - lo.z))):normalized()
+            local n = (vec3(b.x - a.x, b.y - a.y, 0):cross(vec3(c2.x - a.x, c2.y - a.y, hi.z - lo.z))):normalized()
             if n:dot(side) < 0 then n = n * -1.0 end
             local l      = e:length()
             local qa, qb = v(a, lo.z, n, run), v(b, lo.z, n, run + l)
@@ -610,8 +610,8 @@ local function prism(bk, mat, rings, c, u0, two, uv2)
         local poly = {}
         for _, q in ipairs(ring.pts) do poly[#poly + 1] = {q.x, q.y, q = q} end
         poly[#poly + 1] = {c.p.x, c.p.y, q = c.p}
-        local n         = (e == 1) and (up * -1.0) or up
-        local smc       = bucket(bk, (e == 1) and "bottom" or "top", mat, two)
+        local n   = (e == 1) and (up * -1.0) or up
+        local smc = bucket(bk, (e == 1) and "bottom" or "top", mat, two)
         for _, t in ipairs(earcut(poly)) do
             local q = {}
             for j = 1, 3 do
@@ -624,19 +624,19 @@ local function prism(bk, mat, rings, c, u0, two, uv2)
 end
 
 local function quoin(bk, p, c, z0, H, o)
-    local kd, kl  = o.kd or 1.0, o.kl or 1.0
-    local pitch   = o.pitch or p.pitch
-    local count   = math.max(1, round(H / pitch))
-    local step    = H / count
-    local joint   = math.min(p.joint, step * 0.3)
-    local bevel   = math.min(p.bevel, (step - joint) * 0.3)
-    local out     = p.out * kd
-    local inset   = math.min(p.bevelIn * kd, out * 0.5)
-    local long    = (o.long or p.long) * kl
-    local short   = (o.short or p.short) * kl
-    local two     = p.uv2 ~= nil
-    local uv2     = p.uv2 and {u = p.uv2[1], v = p.uv2[2]} or nil
-    local mortar  = outline(c, short, short, p.mortar * kd, math.max(0.0, p.chamfer * kd - (p.out - p.mortar) * kd))
+    local kd, kl = o.kd or 1.0, o.kl or 1.0
+    local pitch  = o.pitch or p.pitch
+    local count  = math.max(1, round(H / pitch))
+    local step   = H / count
+    local joint  = math.min(p.joint, step * 0.3)
+    local bevel  = math.min(p.bevel, (step - joint) * 0.3)
+    local out    = p.out * kd
+    local inset  = math.min(p.bevelIn * kd, out * 0.5)
+    local long   = (o.long or p.long) * kl
+    local short  = (o.short or p.short) * kl
+    local two    = p.uv2 ~= nil
+    local uv2    = p.uv2 and {u = p.uv2[1], v = p.uv2[2]} or nil
+    local mortar = outline(c, short, short, p.mortar * kd, math.max(0.0, p.chamfer * kd - (p.out - p.mortar) * kd))
     prism(bk, p.m, {{pts = mortar, z = z0}, {pts = mortar, z = z0 + H}}, c, 0.0, two, uv2)
     for k = 0, count - 1 do
         if not (o.skip and o.skip(z0 + k * step, z0 + (k + 1) * step)) then
@@ -695,9 +695,9 @@ local function quad(sm, a, b, c, d, n)
 end
 
 local function panel(bk, A, B, za, zb, holes, n, depth, u0)
-    local sm   = bucket(bk, "side", flatMat, false)
-    local dir  = vec3(B.x - A.x, B.y - A.y, 0)
-    local L    = dir:length()
+    local sm  = bucket(bk, "side", flatMat, false)
+    local dir = vec3(B.x - A.x, B.y - A.y, 0)
+    local L   = dir:length()
     if L < 1e-6 then return end
     dir          = dir * (1.0 / L)
     local ts, zs = {0.0, L}, {za, zb}

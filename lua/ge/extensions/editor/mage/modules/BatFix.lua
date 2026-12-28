@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - Building Architect runtime fixes
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -74,7 +74,7 @@ local function wrapControl(control)
                 ids        = ids + 1
                 local c, r = C.pack(f(...))
                 im.PopID()
-                ids        = ids - 1
+                ids = ids - 1
                 return unpack(r, 1, c)
             end
         end
@@ -82,9 +82,9 @@ local function wrapControl(control)
         local function iconKey(icon, _, _, _, _, id) return tostring(icon) .. tostring(id) end
 
         api.beginWindow = function(...)
-            inner             = inner + 1
-            local n, r        = C.pack(origBegin(...))
-            inner             = inner - 1
+            inner      = inner + 1
+            local n, r = C.pack(origBegin(...))
+            inner      = inner - 1
             fonts[#fonts + 1] = 0
             return unpack(r, 1, n)
         end
@@ -132,8 +132,8 @@ end
 
 local function patchUi(UI)
     if type(UI.control) ~= 'function' then return end
-    local orig  = UI.control
-    UI.control  = wrapControl(orig)
+    local orig = UI.control
+    UI.control = wrapControl(orig)
     patched[UI] = {field = 'control', orig = orig, wrap = UI.control}
 end
 

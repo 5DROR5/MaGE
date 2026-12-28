@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - lowered curbs of a sidewalk and which side its road is on
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -54,14 +54,16 @@ local function parse(str)
     cfg.flip  = d.flip == true or nil
     cfg.cross = d.cross == true or nil
     cfg.park  = d.park == true or nil
+    cfg.ends  = (d.ends == "round" or d.ends == "flat") and d.ends or nil
+    cfg.bend  = (d.bend == "sharp") and d.bend or nil
     cfg.width = num(d.width, alongLim.width)
     cfg.gap   = num(d.gap, alongLim.gap)
     return cfg
 end
 
 local function encode(cfg)
-    if not cfg or (not cfg.flip and not cfg.cross and not cfg.park and not cfg.width and not cfg.gap and (cfg.road or "auto") == "auto") then return "" end
-    return jsonEncode({road = (cfg.road ~= "auto") and cfg.road or nil, flip = cfg.flip or nil, cross = cfg.cross or nil, park = cfg.park or nil,
+    if not cfg or (not cfg.flip and not cfg.cross and not cfg.park and not cfg.ends and not cfg.bend and not cfg.width and not cfg.gap and (cfg.road or "auto") == "auto") then return "" end
+    return C.encode({road = (cfg.road ~= "auto") and cfg.road or nil, flip = cfg.flip or nil, cross = cfg.cross or nil, park = cfg.park or nil, ends = cfg.ends, bend = cfg.bend,
                        width = cfg.width and C.roundTo(cfg.width, 1000) or nil, gap = cfg.gap and C.roundTo(cfg.gap, 1000) or nil})
 end
 
@@ -142,7 +144,7 @@ local function encodeDrops(list)
         end
         out[i] = o
     end
-    return jsonEncode(out)
+    return C.encode(out)
 end
 
 local function parseFixes(str)
@@ -175,7 +177,7 @@ local function encodeFixes(list)
         end
         out[i] = o
     end
-    return jsonEncode(out)
+    return C.encode(out)
 end
 
 local function fixFor(list, kind, p, tol)
@@ -228,15 +230,18 @@ end
 
 local function project(pts, q, closed)
     local best, bs, acc = math.huge, 0.0, 0.0
-    local n             = #pts
+    local n, qx, qy     = #pts, q.x, q.y
     for i = 1, closed and n or (n - 1) do
-        local a, b = C.flat(pts[i]), C.flat(pts[(i % n) + 1])
-        local d    = b - a
-        local l2   = d:dot(d)
-        local t    = (l2 > 1e-12) and math.max(0.0, math.min(1.0, (C.flat(q) - a):dot(d) / l2)) or 0.0
-        local dd   = (a + d * t - C.flat(q)):length()
-        if dd < best then best, bs = dd, acc + math.sqrt(l2) * t end
-        acc = acc + math.sqrt(l2)
+        local a, b   = pts[i], pts[(i % n) + 1]
+        local ax, ay = a.x, a.y
+        local dx, dy = b.x - ax, b.y - ay
+        local l2     = dx * dx + dy * dy
+        local t      = (l2 > 1e-12) and math.max(0.0, math.min(1.0, ((qx - ax) * dx + (qy - ay) * dy) / l2)) or 0.0
+        local ex, ey = ax + dx * t - qx, ay + dy * t - qy
+        local dd     = math.sqrt(ex * ex + ey * ey)
+        local len    = math.sqrt(l2)
+        if dd < best then best, bs = dd, acc + len * t end
+        acc = acc + len
     end
     return bs, best, acc
 end

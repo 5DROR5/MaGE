@@ -1,12 +1,13 @@
 -- =============================================================================
 -- MaGE - MeshRoad overlap
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M = {}
 
 local G  = require("editor/mage/core/Geometry")
+local C  = require("editor/mage/core/Common")
 local mr = G.mr
 
 -- =============================================================================
@@ -42,6 +43,8 @@ local function tagCount(road)
 end
 
 local function wins(a, b)
+    if a.jointWins and a.jointWins[tostring(b.persistentId)] then return true end
+    if b.jointWins and b.jointWins[tostring(a.persistentId)] then return false end
     local pa, pb = a.priority or -1.0, b.priority or -1.0
     if math.abs(pa - pb) > 1e-9 then return pa > pb end
     local ta, tb = tagCount(a), tagCount(b)
@@ -55,46 +58,165 @@ end
 -- PLAN
 -- =============================================================================
 
-local function coarseBox(road)
-    local pts = road.points
-    if not pts or #pts == 0 then return nil end
+local function reach(road, pts)
     local w, d = 0.0, 0.0
     for i = 1, #pts do
         w = math.max(w, road.widths and road.widths[i] or 0.0)
         d = math.max(d, road.depths and road.depths[i] or 0.0)
     end
+    return w / 2.0 + config.margin, d + config.margin
+end
+
+local function span(pts, a, z, m, d)
     local b = {lx = math.huge, ly = math.huge, lz = math.huge, hx = -math.huge, hy = -math.huge, hz = -math.huge}
-    for _, p in ipairs(pts) do
+    for i = a, z do
+        local p          = pts[i]
         b.lx, b.ly, b.lz = math.min(b.lx, p.x), math.min(b.ly, p.y), math.min(b.lz, p.z)
         b.hx, b.hy, b.hz = math.max(b.hx, p.x), math.max(b.hy, p.y), math.max(b.hz, p.z)
     end
-    local m                = w / 2.0 + config.margin
     b.lx, b.ly, b.hx, b.hy = b.lx - m, b.ly - m, b.hx + m, b.hy + m
-    b.lz, b.hz             = b.lz - d - config.margin, b.hz + config.margin
+    b.lz, b.hz             = b.lz - d, b.hz + config.margin
     return b
+end
+
+local function coarseBox(road)
+    local pts = road.points
+    if not pts or #pts == 0 then return nil end
+    local m, d = reach(road, pts)
+    return span(pts, 1, #pts, m, d)
+end
+
+local planCell, planBig, planSeg = 32.0, 256, 30.0
+
+local function fineBoxes(road, whole)
+    local pts = road.points
+    if math.max(whole.hx - whole.lx, whole.hy - whole.ly) <= planSeg * 2.0 then return {whole} end
+    local m, d   = reach(road, pts)
+    local out    = {}
+    local a      = 1
+    local lx, ly = pts[1].x, pts[1].y
+    local hx, hy = lx, ly
+    for i, p in ipairs(pts) do
+        lx, ly, hx, hy = math.min(lx, p.x), math.min(ly, p.y), math.max(hx, p.x), math.max(hy, p.y)
+        if i < #pts and math.max(hx - lx, hy - ly) >= planSeg then
+            out[#out + 1]     = span(pts, a, i, m, d)
+            a, lx, ly, hx, hy = i, p.x, p.y, p.x, p.y
+        end
+    end
+    out[#out + 1] = span(pts, a, #pts, m, d)
+    return out
+end
+
+local function fine(road)
+    local b = coarseBox(road)
+    return b and fineBoxes(road, b) or {}
 end
 
 local function boxesTouch(a, b)
     return a.lx <= b.hx and b.lx <= a.hx and a.ly <= b.hy and b.ly <= a.hy and a.lz <= b.hz and b.lz <= a.hz
 end
 
+local function finesTouch(a, b)
+    for _, p in ipairs(a) do
+        for _, q in ipairs(b) do
+            if boxesTouch(p, q) then return true end
+        end
+    end
+    return false
+end
+
 local function roadKey(r)
     return tostring(r.name or "") .. "|" .. tostring(r.persistentId or r.id)
+end
+
+local function segGap(a, b, c, d)
+    local function pt(p, q, r)
+        local dx, dy = r.x - q.x, r.y - q.y
+        local l      = dx * dx + dy * dy
+        local t      = l > 1e-12 and math.max(0.0, math.min(1.0, ((p.x - q.x) * dx + (p.y - q.y) * dy) / l)) or 0.0
+        local ex, ey = p.x - q.x - dx * t, p.y - q.y - dy * t
+        return math.sqrt(ex * ex + ey * ey)
+    end
+    local function side(p, q, r) return (r.x - q.x) * (p.y - q.y) - (r.y - q.y) * (p.x - q.x) end
+    if side(a, c, d) * side(b, c, d) < 0 and side(c, a, b) * side(d, a, b) < 0 then return 0.0 end
+    return math.min(pt(a, c, d), pt(b, c, d), pt(c, a, b), pt(d, a, b))
+end
+
+local function touching(a, b)
+    local pa, pb = a.points, b.points
+    for i = 1, #pa - 1 do
+        for j = 1, #pb - 1 do
+            local reach = (math.max(a.widths[i], a.widths[i + 1]) + math.max(b.widths[j], b.widths[j + 1])) / 2.0 + config.edgeTol
+            if segGap(pa[i], pa[i + 1], pb[j], pb[j + 1]) <= reach then return true end
+        end
+    end
+    return false
+end
+
+local function group(list, nb)
+    local root = {}
+    local function find(r)
+        while root[r] ~= r do r = root[r] end
+        return r
+    end
+    for _, e in ipairs(list) do if e.road.drawn == "walk" then root[e.road] = e.road end end
+    for r in pairs(root) do
+        for _, o in ipairs(nb[r] or {}) do
+            if root[o] and find(o) ~= find(r) and touching(r, o) then
+                local x, y = find(r), find(o)
+                if roadKey(y) < roadKey(x) then x, y = y, x end
+                root[y] = x
+            end
+        end
+    end
+    local styles = {}
+    for r in pairs(root) do
+        local g = find(r)
+        local s = styles[g] or {}
+        styles[g] = s
+        for _, k in ipairs({"walk", "curb"}) do
+            if r[k] ~= nil and (s[k] == nil or roadKey(r) < s[k .. "By"]) then s[k], s[k .. "By"] = r[k], roadKey(r) end
+        end
+    end
+    for r in pairs(root) do
+        local g, s  = find(r), styles[find(r)]
+        r.styleKey  = g.seed or g.persistentId or g.name or tostring(g.id)
+        r.groupWalk = s.walk
+        r.groupCurb = s.curb
+    end
 end
 
 local function plan(roads)
     local list = {}
     for _, r in ipairs(roads or {}) do
-        if r.source == "meshroad" and not r.isIsland then
+        if (r.source == "meshroad" or r.drawn == "walk") and not r.isIsland then
             local b = coarseBox(r)
-            if b then list[#list + 1] = {road = r, box = b} end
+            if b then list[#list + 1] = {road = r, box = b, fine = fineBoxes(r, b)} end
         end
     end
-    local nb = {}
+    local nb            = {}
+    local g, big, isBig = C.newGrid(planCell), {}, {}
+    for i, e in ipairs(list) do
+        local b = e.box
+        if ((b.hx - b.lx) / planCell + 1) * ((b.hy - b.ly) / planCell + 1) > planBig then
+            big[#big + 1], isBig[i] = i, true
+        else
+            C.gridAdd(g, i, b.lx, b.ly, b.hx, b.hy)
+        end
+    end
     for i = 1, #list do
-        for j = i + 1, #list do
-            local same = list[i].road.building and list[i].road.building == list[j].road.building
-            if not same and boxesTouch(list[i].box, list[j].box) then
+        local b    = list[i].box
+        local cand = {}
+        if isBig[i] then
+            for j = i + 1, #list do cand[#cand + 1] = j end
+        else
+            cand = C.gridNear(g, b.lx, b.ly, b.hx, b.hy)
+            for _, j in ipairs(big) do cand[#cand + 1] = j end
+            table.sort(cand)
+        end
+        for _, j in ipairs(cand) do
+            local same = j > i and list[i].road.building and list[i].road.building == list[j].road.building
+            if j > i and not same and boxesTouch(list[i].box, list[j].box) and finesTouch(list[i].fine, list[j].fine) then
                 local a, b = list[i].road, list[j].road
                 nb[a]      = nb[a] or {}
                 nb[b]      = nb[b] or {}
@@ -106,6 +228,7 @@ local function plan(roads)
     for _, l in pairs(nb) do
         table.sort(l, function(x, y) return roadKey(x) < roadKey(y) end)
     end
+    group(list, nb)
     return {neighbors = nb}
 end
 
@@ -265,6 +388,7 @@ local function solidOf(build, meshes)
     local prisms = {}
     local last   = build.closed and n or (n - 1)
     for i = 1, last do
+        if i % 16 == 0 then C.bgPause() end
         local j        = (i % n) + 1
         local A, B     = cols[i], cols[j]
         local startOut = (i == 1) and not build.closed
@@ -547,7 +671,31 @@ local function crosses(poly, e)
     return tmax >= -config.edgeTol and tmin <= e.len + config.edgeTol
 end
 
-local function clipTriangle(tri, solid, winner)
+local function sharedWall(solid, cand, poly)
+    local along = false
+    for _, idx in ipairs(cand) do
+        for _, e in ipairs(solid.prisms[idx].e) do
+            if e.outer and not along then
+                local all = true
+                for _, p in ipairs(poly) do
+                    if math.abs(e.dx * (p.y - e.y) - e.dy * (p.x - e.x)) > 2 * config.edgeTol then all = false end
+                end
+                along = all
+            end
+        end
+    end
+    if not along then return nil end
+    for _, p in ipairs(poly) do
+        if not onOuterEdge(solid, cand, p.x, p.y) then return false end
+        local pc = containing(solid, cand, p.x, p.y, false)
+        if not pc then return false end
+        local top, bot = rangeAt(solid, cand, pc, p.x, p.y)
+        if p.z > top + config.heightTol or p.z < bot - config.heightTol then return false end
+    end
+    return true
+end
+
+local function clipTriangle(tri, solid, winner, party)
     local a, b, c    = tri[1], tri[2], tri[3]
     local ux, uy, uz = b.x - a.x, b.y - a.y, b.z - a.z
     local vx, vy, vz = c.x - a.x, c.y - a.y, c.z - a.z
@@ -557,6 +705,11 @@ local function clipTriangle(tri, solid, winner)
     local box        = polyBox(tri)
     local cand       = candidates(solid, box)
     if #cand == 0 then return nil end
+    if party and not flat then
+        local shared = sharedWall(solid, cand, tri)
+        if shared then return {}, false end
+        if shared == false then return nil end
+    end
     local lines = {}
     for _, idx in ipairs(cand) do
         local pr = solid.prisms[idx]
@@ -708,7 +861,7 @@ local function mergePair(t1, t2)
     return nil
 end
 
-local function clipSubmesh(sm, solid, winner)
+local function clipSubmesh(sm, solid, winner, party)
     local f  = sm.faces
     local mb = {lx = math.huge, ly = math.huge, hx = -math.huge, hy = -math.huge}
     for _, c in ipairs(f) do
@@ -733,10 +886,11 @@ local function clipSubmesh(sm, solid, winner)
         end
     end
     local changed = false
-    for _, g in ipairs(groups) do
+    for gi, g in ipairs(groups) do
+        if gi % 64 == 0 then C.bgPause() end
         local result, flicker = nil, false
-        if boxHit(polyBox(g.poly), solid.box, config.margin) then result, flicker = clipTriangle(g.poly, solid, winner) end
-        g.result              = result
+        if boxHit(polyBox(g.poly), solid.box, config.margin) then result, flicker = clipTriangle(g.poly, solid, winner, party) end
+        g.result = result
         if result then
             if not flicker then
                 local count, fresh = 0, false
@@ -771,13 +925,109 @@ local function clipSubmesh(sm, solid, winner)
     return out
 end
 
-local function clipMeshes(meshes, solid, winner)
+local function clipMeshes(meshes, solid, winner, party)
     local out = {}
     for _, sm in ipairs(meshes) do
-        local c = sm.module and sm or clipSubmesh(sm, solid, winner)
+        local c = sm.module and sm or clipSubmesh(sm, solid, winner, party)
         if #c.faces > 0 then out[#out + 1] = c end
+        C.bgPause()
     end
     return out
+end
+
+-- =============================================================================
+-- DRAWN SIDEWALKS
+-- =============================================================================
+
+local function areaOf(build)
+    local st = build and build.stations
+    if not st or #st < 2 then return nil end
+    local n, quads = #st, {}
+    for i = 1, build.closed and n or (n - 1) do
+        local A, B   = st[i], st[i % n + 1]
+        local k0, k1 = nil, nil
+        for k = 1, #A.cols - 1 do
+            if A.cols[k].kind == "walk" then
+                k0 = k0 or k
+                k1 = k + 1
+            end
+        end
+        if k0 and B.top[k1] then
+            local q    = {A.top[k0], A.top[k1], B.top[k1], B.top[k0]}
+            local area = 0.0
+            for j = 1, 4 do
+                local a, b = q[j], q[j % 4 + 1]
+                area       = area + a.x * b.y - b.x * a.y
+            end
+            if math.abs(area) > 1e-6 then
+                if area < 0 then q = {q[4], q[3], q[2], q[1]} end
+                local es = {}
+                for j = 1, 4 do
+                    local a, b   = q[j], q[j % 4 + 1]
+                    local dx, dy = b.x - a.x, b.y - a.y
+                    local l      = math.sqrt(dx * dx + dy * dy)
+                    if l > 1e-9 then es[#es + 1] = {x = a.x, y = a.y, dx = dx / l, dy = dy / l} end
+                end
+                quads[#quads + 1] = {e = es, box = polyBox(q)}
+            end
+        end
+    end
+    if #quads == 0 then return nil end
+    local box = {lx = math.huge, ly = math.huge, hx = -math.huge, hy = -math.huge}
+    for _, q in ipairs(quads) do
+        box.lx, box.ly = math.min(box.lx, q.box.lx), math.min(box.ly, q.box.ly)
+        box.hx, box.hy = math.max(box.hx, q.box.hx), math.max(box.hy, q.box.hy)
+    end
+    return {quads = quads, box = box}
+end
+
+local function cutArea(sm, area, tol)
+    local f = sm.faces
+    if #f == 0 then return sm end
+    local changed, groups = false, {}
+    for k = 1, #f - 2, 3 do
+        local tri    = {corner(sm, f[k]), corner(sm, f[k + 1]), corner(sm, f[k + 2])}
+        local pieces = {tri}
+        local tb     = polyBox(tri)
+        if boxHit(tb, area.box, 0.0) then
+            for _, q in ipairs(area.quads) do
+                if boxHit(tb, q.box, 0.0) then
+                    local left = {}
+                    for _, poly in ipairs(pieces) do
+                        local inside = poly
+                        for _, e in ipairs(q.e) do
+                            local inn, out = split(inside, e, -(tol or config.edgeTol))
+                            if out then left[#left + 1] = out end
+                            inside = inn
+                            if not inside then break end
+                        end
+                        if inside then changed = true end
+                    end
+                    pieces = left
+                end
+            end
+        end
+        groups[#groups + 1] = pieces
+    end
+    if not changed then return sm end
+    local out = {verts = {}, faces = {}, normals = {}, uvs = {}, material = sm.material, kind = sm.kind, tex = sm.tex}
+    for _, pieces in ipairs(groups) do
+        for _, poly in ipairs(pieces) do
+            for q = 2, #poly - 1 do emitTri(out, poly[1], poly[q], poly[q + 1]) end
+        end
+    end
+    out._nv, out._nn, out._nu = #out.verts, #out.normals, #out.uvs
+    return out
+end
+
+local function cutDrawn(meshes, walk, area, winner)
+    local out, kept = {}, nil
+    for _, sm in ipairs(meshes) do
+        local c = (sm == walk and winner) and sm or cutArea(sm, area)
+        if sm == walk then kept = c end
+        if #c.faces > 0 then out[#out + 1] = c end
+    end
+    return out, kept
 end
 
 -- =============================================================================
@@ -790,8 +1040,10 @@ local function built(road, buildFn, cache)
     mr.lastBuild      = nil
     local meshes, err = buildFn(road)
     local lb          = mr.lastBuild
-    e                 = {meshes = meshes, err = err, solid = (meshes and lb and lb.isMesh) and solidOf(lb, meshes) or nil}
-    cache[road]       = e
+    local drawn       = road.drawn == "walk"
+    e                 = {meshes = meshes, err = err, solid = (meshes and lb and lb.isMesh) and solidOf(lb, meshes) or nil,
+                         area = (meshes and lb and drawn) and areaOf(lb) or nil, walk = lb and lb.walk}
+    cache[road] = e
     return e
 end
 
@@ -805,10 +1057,15 @@ local function build(road, p, buildFn, cache)
     end
     local self = built(road, buildFn, cache)
     if not self.meshes then return nil, self.err end
-    local meshes = self.meshes
+    local meshes, walk = self.meshes, self.walk
     for _, nb in ipairs(nbs) do
+        nb.light    = nb.light or road.light
         local other = built(nb, buildFn, cache)
-        if other.solid then meshes = clipMeshes(meshes, other.solid, wins(road, nb)) end
+        if other.area and self.area then
+            meshes, walk = cutDrawn(meshes, walk, other.area, wins(road, nb))
+        elseif other.solid then
+            meshes = clipMeshes(meshes, other.solid, wins(road, nb), road.building ~= nil and nb.building ~= nil)
+        end
     end
     return meshes, self.err
 end
@@ -818,7 +1075,7 @@ local function buildAs(road, as, p, buildFn, cache)
     if not meshes then return nil, err end
     for _, nb in ipairs(p and p.neighbors[road] or {}) do
         local other = built(nb, buildFn, cache or {})
-        if other.solid then meshes = clipMeshes(meshes, other.solid, wins(road, nb)) end
+        if other.solid then meshes = clipMeshes(meshes, other.solid, wins(road, nb), road.building ~= nil and nb.building ~= nil) end
     end
     return meshes, err
 end
@@ -827,9 +1084,15 @@ end
 -- PUBLIC API
 -- =============================================================================
 
-M.plan    = plan
-M.build   = build
-M.buildAs = buildAs
-M.wins    = wins
+M.plan     = plan
+M.touching = touching
+M.fine     = fine
+M.reach    = reach
+M.span     = span
+M.build    = build
+M.buildAs  = buildAs
+M.wins     = wins
+M.cutArea  = cutArea
+M.corner   = corner
 
 return M

@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - texture choices: value format, placement, sources and saved configurations
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -45,6 +45,8 @@ local known = {
 local nonCovering = {Add = true, AddAlpha = true, Mul = true, Sub = true, PreMulAlpha = true}
 
 local cellMax = 1024
+local thinned = 0
+local left    = nil
 local cutEps  = 1e-7
 
 -- =============================================================================
@@ -124,7 +126,7 @@ local function encode(t)
 end
 
 local function tintName(hex, mat)
-    if not hex or type(mat) ~= "string" then return mat end
+    if not hex or not mat then return mat end
     return "mage_tint_" .. hex .. "_" .. mat
 end
 
@@ -180,7 +182,7 @@ local function cut(poly, key, at)
         if da <= cutEps then lo[#lo + 1] = a end
         if da >= -cutEps then hi[#hi + 1] = a end
         if (da < -cutEps and db > cutEps) or (da > cutEps and db < -cutEps) then
-            local m       = lerpCorner(a, b, da / (da - db))
+            local m = lerpCorner(a, b, da / (da - db))
             m[key]      = at
             lo[#lo + 1] = m
             hi[#hi + 1] = m
@@ -253,6 +255,7 @@ local function fit(sm, c, flip)
             faces[#faces + 1] = idx[k + 1]
         end
     end
+    local tris, total = {}, 0
     for f = 1, #sm.faces - 2, 3 do
         local tri = {}
         for k = 0, 2 do
@@ -260,7 +263,18 @@ local function fit(sm, c, flip)
             local t  = sm.uvs[fc.u + 1]
             tri[#tri + 1] = {p = sm.verts[fc.v + 1], n = normals[fc.n + 1], vi = fc.v, ni = fc.n, u = t.u, w = flip and (1.0 - t.v) or t.v}
         end
-        if span(tri, "u") * span(tri, "w") > cellMax then
+        local n = span(tri, "u") * span(tri, "w")
+        tris[#tris + 1], total = {tri = tri, n = n}, total + ((n > cellMax) and 1 or n)
+    end
+    local whole = left ~= nil and total > left
+    if whole then
+        thinned = thinned + 1
+    elseif left then
+        left = left - total
+    end
+    for _, e in ipairs(tris) do
+        local tri = e.tri
+        if whole or e.n > cellMax then
             emit(tri)
         else
             for _, a in ipairs(slices(tri, "u")) do
@@ -458,17 +472,19 @@ end
 -- PUBLIC API
 -- =============================================================================
 
-M.kinds       = kinds
-M.parse       = parse
-M.encode      = encode
-M.material    = material
-M.tintName    = tintName
-M.raw         = raw
-M.moved       = moved
-M.sig         = sig
-M.place       = place
-M.apply       = apply
-M.fit         = fit
+M.kinds    = kinds
+M.parse    = parse
+M.encode   = encode
+M.material = material
+M.tintName = tintName
+M.raw      = raw
+M.moved    = moved
+M.sig      = sig
+M.place    = place
+M.apply    = apply
+M.fit      = fit
+M.budget      = function(n) left = n end
+M.thinned     = function() local n = thinned thinned = 0 return n end
 M.turnOf      = turnOf
 M.cellBox     = cellBox
 M.opacity     = opacity

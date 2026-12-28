@@ -1,10 +1,12 @@
 -- =============================================================================
 -- MaGE - MeshRoad gates
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
 local M = {}
+
+local C = require("editor/mage/core/Common")
 
 -- =============================================================================
 -- CONSTANTS
@@ -12,7 +14,7 @@ local M = {}
 
 local styles       = {"round", "quarter", "rect", "pointed"}
 local defaultWidth = 10.0
-local minWidth     = 1.0
+local minWidth     = 0.3
 local maxWidth     = 50.0
 local defaultTop   = 1.0
 local maxOffset    = 100.0
@@ -46,6 +48,7 @@ local function clean(g)
         y     = y,
         z     = z,
         node  = math.floor(tonumber(g.node) or -1),
+        free  = g.free == true or nil,
         style = g.style,
         width = math.max(minWidth, math.min(maxWidth, w)),
         dir   = (g.dir == "right") and "right" or "left",
@@ -77,6 +80,7 @@ local function encode(list)
             y     = r(g.y * 1000 + 0.5) / 1000,
             z     = r(g.z * 1000 + 0.5) / 1000,
             node  = g.node,
+            free  = g.free or nil,
             style = g.style,
             width = r(g.width * 1000 + 0.5) / 1000,
             dir   = (g.style == "quarter") and g.dir or nil,
@@ -85,10 +89,11 @@ local function encode(list)
             rise  = (g.rise and g.style ~= "rect") and r(g.rise * 1000 + 0.5) / 1000 or nil,
         }
     end
-    return jsonEncode(out)
+    return C.encode(out)
 end
 
 local function nodeOf(points, g)
+    if g.free then return nil end
     local best, bestD = nil, matchDist
     for i, p in ipairs(points) do
         local d = math.sqrt((p.x - g.x) ^ 2 + (p.y - g.y) ^ 2 + (p.z - g.z) ^ 2)
@@ -152,27 +157,31 @@ local function resolve(spl)
     local out, used = {}, {}
     for _, g in ipairs(gates) do
         local i = nodeOf(pts, g)
-        if i and not used[i] then
+        if g.free then
+            out[#out + 1] = {g = g}
+        elseif i and not used[i] then
             used[i]       = true
             out[#out + 1] = {g = g, i = i}
         end
     end
     for _, r in ipairs(out) do
-        local i    = r.i
-        local a, b = i - 1, i + 1
-        while a >= 1 and used[a] do a = a - 1 end
-        while b <= #ds and used[b] do b = b + 1 end
-        local wall
-        if a >= 1 and b <= #ds then
-            local da = (pts[i] - pts[a]):length()
-            local db = (pts[b] - pts[i]):length()
-            wall     = (da + db > 1e-9) and (ds[a] + (ds[b] - ds[a]) * da / (da + db)) or ds[a]
-        elseif a >= 1 then
-            wall = ds[a]
-        elseif b <= #ds then
-            wall = ds[b]
+        local i = r.i
+        if i then
+            local a, b = i - 1, i + 1
+            while a >= 1 and used[a] do a = a - 1 end
+            while b <= #ds and used[b] do b = b + 1 end
+            local wall
+            if a >= 1 and b <= #ds then
+                local da = (pts[i] - pts[a]):length()
+                local db = (pts[b] - pts[i]):length()
+                wall     = (da + db > 1e-9) and (ds[a] + (ds[b] - ds[a]) * da / (da + db)) or ds[a]
+            elseif a >= 1 then
+                wall = ds[a]
+            elseif b <= #ds then
+                wall = ds[b]
+            end
+            if wall and ds[i] < wall - minOpening then depths[i] = wall end
         end
-        if wall and ds[i] < wall - minOpening then depths[i] = wall end
     end
     return out, depths
 end
@@ -220,7 +229,7 @@ local function apply(resolved, spl, path, w, h, tan)
     local spans = {}
     for _, r in ipairs(resolved) do
         local g    = r.g
-        local c    = project(path, s, spl.points[r.i])
+        local c    = project(path, s, r.i and spl.points[r.i] or g)
         local half = g.width / 2.0
         local a, b = math.max(0.0, c - half), math.min(s[#s], c + half)
         if b - a > 1e-3 then
@@ -329,6 +338,7 @@ M.styles       = styles
 M.isStyle      = isStyle
 M.defaultWidth = defaultWidth
 M.minWidth     = minWidth
+M.minOpening   = minOpening
 M.maxWidth     = maxWidth
 M.defaultTop   = defaultTop
 M.maxOffset    = maxOffset

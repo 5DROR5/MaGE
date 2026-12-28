@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - live preview
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -53,7 +53,12 @@ local builtMeshes   = {}
 local hiddenRoads   = {}
 local restOf        = {}
 local rendered      = {}
+local unbuilt       = {ids = {}, base = {}, render = nil, on = false, near = 400.0, whole = nil}
+local skel          = {ids = {}, saved = nil}
 local trying        = {}
+local liveGate      = {}
+local gateFields    = {"windows", "building", "wall", "walk"}
+local renderNo      = 0
 local tryBack       = nil
 local tryAsked      = {}
 local liveEnabled   = false
@@ -76,10 +81,10 @@ local saveHidden    = nil
 local frameNo       = 0
 local packCopies    = {}
 local awayKept      = {}
-local crossCache    = {at = -math.huge, list = {}}
+local crossCache    = {world = -1, list = {}}
 local autoOff       = {}
 local autoCache     = {}
-local parkCache     = {at = -math.huge, ids = {}}
+local parkCache     = {world = -1, seq = -1, scene = {}, set = {}, ids = {}}
 local wallIdx       = nil
 local wallAt        = nil
 local wallMiss      = {}
@@ -92,23 +97,22 @@ local keptInfo      = setmetatable({}, {__mode = "k"})
 local stackOf = nil
 
 local matsFile   = "mage_models.materials.json"
-local autoLife   = 2.0
 local crossMat   = "crossing_white"
 local crossReach = 1.5
-local parkPad    = 4.0
+local parkRule   = {pad = 4.0, cell = 16.0}
 local fixTol     = 2.0
 local fixKeys    = {cross = {"len", "ramp", "depth", "band", "side", "tex", "mid"}, park = {"len", "ramp", "depth", "tex", "mid"}}
 local plainSrc   = {italy_plastic = "/art/shapes/garage_and_dealership/Clutter/main.materials.json"}
 local shapeDir   = "/art/shapes/"
 
 local liveMaxRoads = 12
-local liveDelay    = 0.3
 local stepBudget   = 0.025
-local pollEvery    = 0.1
+local live         = {delay = 0.15, poll = 0.1, budget = 0.008, slow = 2, most = 4, nextAt = -math.huge, held = false, built = {}, moved = {}, need = {}, kept = {}, walks = {}, gone = {}, autoMemo = {}, walkCap = 300}
 local polledAt     = -math.huge
 local pendingSince = {}
 local pendingSig   = {}
 local retireLag    = 2
+local hurry        = false
 
 -- =============================================================================
 -- SCENE
@@ -149,6 +153,35 @@ function mr.meshRoadIsTextured(obj)
     return false
 end
 
+function M.convertible()
+    local decals, meshes = scenetree.findClassObjects("DecalRoad") or {}, scenetree.findClassObjects("MeshRoad") or {}
+    local key            = #decals .. "|" .. #meshes .. "|" .. tostring(C.world()) .. "|" .. Store.changes() .. "|" .. tostring(C.writes())
+    local had            = live.convertible
+    if had and had.key == key then
+        local out = {}
+        for i, id in ipairs(had.ids) do out[i] = id end
+        return out
+    end
+    local out = {}
+    for _, nm in ipairs(decals) do
+        local obj = scenetree.findObject(nm)
+        if obj and obj:getNodeCount() >= 2 and C.objField(obj, "material") == markerMaterial then out[#out + 1] = obj:getID() end
+    end
+    for _, nm in ipairs(meshes) do
+        local obj = scenetree.findObject(nm)
+        local id  = obj and obj:getID()
+        if obj and obj:getNodeCount() >= 2 and not mr.meshRoadIsTextured(obj) and not (stackOf and stackOf(id))
+           and not dynValue(obj, axisField("building")) then
+            out[#out + 1] = id
+        end
+    end
+    table.sort(out)
+    live.convertible = {key = key, ids = out}
+    local copy       = {}
+    for i, id in ipairs(out) do copy[i] = id end
+    return copy
+end
+
 function mr.flagValue(v)
     if v == nil then return nil end
     local t = tostring(v):lower()
@@ -167,6 +200,101 @@ end
 local function identOf(obj)
     return pidOf(obj) or nameOf(obj) or tostring(obj:getID())
 end
+
+function M.structure(road, kind, styleId, bottom, own, lanes)
+    local Structs = require("editor/mage/modules/Structs")
+    road.kind     = Structs.kindOf(kind)
+    if not road.kind then return end
+    local dims       = Structs.config().tunnel
+    local minW, minD = math.huge, math.huge
+    for i = 1, #road.points do minW, minD = math.min(minW, road.widths[i]), math.min(minD, road.depths[i]) end
+    local t    = math.min(dims.wall, minW / 4.0, minD / 4.0)
+    local W, H = minW - 2.0 * t, minD - t
+    local L    = Structs.looks(styleId, (road.kind == "tunnel") and H or nil)
+    L.bottom   = bottom or L.bottom
+    for k, v in pairs(own or {}) do L[k] = v end
+    road.looks = L
+    local mine = road.walk ~= nil
+    road.wall  = road.wall or L.side
+    road.walk  = road.walk or ((road.kind == "bridge") and L.top or L.side)
+    road.ends  = false
+    local opts = lanes or {}
+    local key  = tostring(road.persistentId or road.name or road.id)
+    road.rail  = opts.rail
+    local mineDeck
+    if road.kind == "bridge" then
+        if road.bottom == nil then road.bottom = true end
+        local Rails = require("editor/mage/modules/Rails")
+        local edge  = Structs.config().bridge.edge
+        if road.bridge == true then
+            local st   = Rails.styleFor(road.rail, road.kind, L.id)
+            local feat = nil
+            for _, f in ipairs(features) do
+                if f.key == "bridge" then feat = f end
+            end
+            edge = math.max(edge, Rails.footprint(st, feat and G.featureDims(feat, road.bridgeDims)) + 0.1)
+        end
+        road.surface = {at = "top", inset = edge, raise = 0.0}
+        mineDeck     = mine
+    else
+        road.bottom = false
+        if road.windows and #road.windows.floors > 0 then
+            for _, fl in ipairs(road.windows.floors) do
+                if fl.kind == "through" and (fl.face == "start" or fl.face == "end") then fl.inFloor = (own and own.top) or fl.inFloor or L.top end
+            end
+            return
+        end
+        for i = 1, #road.widths do road.widths[i] = minW end
+        local cfg = Window.parse(Window.encode({floors = {{style = (L.shape == "round") and "round" or "rect", width = W, height = H, sill = 0.02, gap = 0.5, at = 0.5, kind = "through",
+                                                          face = "start"}},
+                                               faces = {right = true, left = true}, walls = {}, off = {}, mods = Window.newMods(), depth = 0.3, margin = 0.2, floorGap = 1.9, sink = 0,
+                                               plain = true}))
+        cfg.portal = {tex = L.portal, grow = dims.grow, deep = dims.deep}
+        cfg.floors[1].inWall, cfg.floors[1].inTop, cfg.floors[1].inFloor = L.wall, L.ceiling, L.top
+        road.windows                              = cfg
+        for i = 1, #road.depths do road.depths[i] = road.depths[i] + cfg.floors[1].sill end
+        road.surface = {at = "floor", inset = t, raise = cfg.floors[1].sill, over = dims.deep}
+        mineDeck     = own and own.top ~= nil
+    end
+    local sf  = road.surface
+    road.deck = Structs.deck(key, sf.at, sf.inset, sf.raise,
+                             {marks = opts.marks, way = opts.way, flip = opts.flip, surface = opts.surface, own = mineDeck, set = opts.set, look = L.id})
+    if road.deck then road.deck.over = sf.over end
+end
+
+function live.bare(pts, ws, hard)
+    local P, W, H = {}, {}, {}
+    local n       = #pts
+    local any     = false
+    for i = 1, n do any = any or hard[i] end
+    if any and n > 3 and (pts[1] - pts[n]):length() < 1e-3 and not hard[1] then
+        for _, k in ipairs({2, n - 1}) do
+            if hard[k] and (pts[k] - pts[1]):length() < live.bareGap then
+                pts[1], pts[n], hard[1], hard[n] = vec3(pts[k]), vec3(pts[k]), true, true
+                break
+            end
+        end
+    end
+    for i = 1, n do
+        local near = false
+        for _, k in ipairs((not hard[i] and i > 1 and i < n) and {-3, -2, -1, 1, 2, 3} or {}) do
+            local q = hard[i + k] and pts[i + k]
+            near    = near or (q and (pts[i] - q):length() < live.bareGap) or false
+        end
+        if hard[i] and P[1] and H[#P] and (pts[i] - P[#P]):length() < 1e-6 then near = true end
+        if not near then
+            local a = P[#P]
+            local k = a and math.ceil((pts[i] - a):length() / live.bareStep) or 1
+            for j = 1, any and k - 1 or 0 do
+                P[#P + 1], W[#W + 1], H[#H + 1] = a + (pts[i] - a) * (j / k), W[#W] + (ws[i] - W[#W]) / (k - j + 1), false
+            end
+            P[#P + 1], W[#W + 1], H[#H + 1] = pts[i], ws[i], hard[i]
+        end
+    end
+    return P, W, H
+end
+
+live.bareGap, live.bareStep = 0.3, 2.5
 
 local function readRoad(id)
     local obj = Store.find(id)
@@ -200,6 +328,29 @@ local function readRoad(id)
         end
     end
 
+    local sharpAt = nil
+    if obj.isSharp then
+        for i = 0, count - 1 do
+            if obj:isSharp(i) then
+                sharpAt        = sharpAt or {}
+                sharpAt[i + 1] = true
+            end
+        end
+    end
+    local dp, dw, _, hard = nil, nil, nil, nil
+    if not isMesh and obj.dense then dp, dw, _, hard = obj:dense() end
+    if dp then
+        local moved  = nil
+        dp, dw, hard = live.bare(dp, dw, hard)
+        for k, on in ipairs(hard) do
+            if on then
+                moved    = moved or {}
+                moved[k] = true
+            end
+        end
+        pts, ws, sharpAt, count = dp, dw, moved, #dp
+    end
+
     local rollFlag, bottomFlag, endsFlag
     if isMesh then
         rollFlag   = mr.flagValue(dynValue(obj, axisField("roll")))
@@ -212,7 +363,8 @@ local function readRoad(id)
     local road = {
         id           = id,
         persistentId = pid,
-        name         = nameOf(obj) or tostring(id),
+        seed         = Store.isGhost(id) and Store.unit(id).seed or nil,
+        name         = nameOf(obj) or tostring(pid or id),
         source       = isMesh and "meshroad" or "decalroad",
         points       = pts,
         widths       = ws,
@@ -227,11 +379,26 @@ local function readRoad(id)
         profile      = dynValue(obj, axisField("profile")) or "walk",
         overObjects  = over == "on" or over == "surface",
         overSurface  = over == "surface",
+        made         = (not isMesh) and (dynValue(obj, axisField("from")) or "") ~= "" or nil,
         curbDims     = (not isMesh) and G.curbDimsOf(dynValue(obj, axisField("curbdims"))) or nil,
         propsStr     = dynValue(obj, axisField("props")),
         dropsStr     = (not isMesh) and dynValue(obj, axisField("drops")) or nil,
         fixStr       = (not isMesh) and dynValue(obj, axisField("dropfix")) or nil,
+        drawn        = (not isMesh) and dynValue(obj, axisField("drawn")) or nil,
+        corner       = (not isMesh) and dynValue(obj, axisField("corner")) or nil,
+        cap          = (not isMesh) and dynValue(obj, axisField("cap")) or nil,
     }
+    if sharpAt then
+        if isMesh then
+            road.joints = sharpAt
+        else
+            local loop = count >= 3 and (pts[1] - pts[count]):length() < S.paths.loopTol
+            local all  = true
+            for i = loop and 1 or 2, loop and count - 1 or count - 1 do if not sharpAt[i] then all = false end end
+            if loop and sharpAt[1] then sharpAt[count] = true end
+            if all then road.corner = "sharp" elseif road.corner ~= "sharp" then road.sharpAt = sharpAt end
+        end
+    end
     if isMesh then
         for _, f in ipairs(features) do
             road[f.key] = mr.flagValue(dynValue(obj, axisField(f.key)))
@@ -241,7 +408,7 @@ local function readRoad(id)
         end
         local gates = Gate.parse(dynValue(obj, axisField("gates")))
         if #gates > 0 then road.gates = gates end
-        road.windows = Window.parse(dynValue(obj, axisField("windows")))
+        road.windows = Window.parse((M.trial and M.trial.id == id) and M.trial.str or dynValue(obj, axisField("windows")))
         local pr     = tonumber(dynValue(obj, axisField("priority")))
         if pr and pr > -1.0 + 1e-9 then road.priority = math.min(1.0, pr) end
         local st = stackOf and stackOf(id)
@@ -249,6 +416,7 @@ local function readRoad(id)
             road.profile  = "flat"
             road.noTop    = st.cover
             road.ground   = st.ground
+            road.noFoot   = st.noFoot
             road.roof     = st.top
             road.under    = st.under
             road.building = st.root
@@ -258,8 +426,100 @@ local function readRoad(id)
             road.covered  = st.covered
             road.cut      = st.cut
             road.walls    = st.walls
+            road.passes   = st.passes
+            road.others   = st.others
             if st.overhang then road.bottom = true elseif st.base then road.bottom = false end
             road.propsStr = nil
+            if st.ring then
+                local hollow = road.windows and road.windows.hollow
+                if hollow then
+                    for i = 1, #ws do ws[i] = hollow.wall end
+                    road.windows.faces.left = true
+                    road.windows.thin       = true
+                    for _, row in ipairs(road.windows.floors) do
+                        if row.face == "right" and not row.span then row.face = nil end
+                    end
+                end
+                local ring          = st.ring
+                local n             = #pts
+                local wallOf, first = C.ringWalls(n, ring.soft)
+                local turn          = (first or 1) - 1
+                local function orig(j) return (j + turn - 1) % n + 1 end
+                local rp, rr, rw, rd, ru = {}, {}, {}, {}, {}
+                for j = 1, n do
+                    local i = orig(j)
+                    rp[j], rr[j] = pts[i], ring[i] or 0.0
+                    rw[j], rd[j], ru[j] = ws[i], ds[i], ups[i]
+                end
+                if ring.soft then
+                    rr.soft = {}
+                    for j = 1, n do rr.soft[j] = ring.soft[orig(j)] end
+                end
+                local path, corner = C.ringPath(rp, rr)
+                path, corner       = C.ringTrim(path, corner, function(c) return rw[c] end)
+                local thick, gone  = {}, nil
+                local cw           = 1
+                for i = 1, #path do
+                    cw       = corner[i] or cw
+                    thick[i] = math.max(rw[cw] / 2.0, C.wallHalf)
+                end
+                path, corner, gone = C.ringShort(path, corner, thick)
+                for node, wall in pairs(wallOf) do
+                    local to = gone[(wall - turn - 1) % n + 1]
+                    if to then wallOf[node] = orig(to) end
+                end
+                local k, from = 1, {}
+                local half    = {}
+                local hard    = {}
+                for i = 1, #path do
+                    k       = corner[i] or k
+                    from[i] = k
+                    half[i] = rw[k] / 2.0
+                    if corner[i] then hard[#hard + 1] = orig(corner[i]) end
+                end
+                local sq, src, at = C.ringSquare(C.ringInset(path, half), corner, half)
+                local w, d, u     = {}, {}, {}
+                for i = 1, #sq do
+                    local m          = from[src[i]]
+                    w[i], d[i], u[i] = rw[m], rd[m], ru[m]
+                end
+                for c, e in ipairs(at) do e.node = hard[c] end
+                local named = {}
+                for i, j in pairs(corner) do named[i] = orig(j) end
+                road.outline, road.outlineCorner, road.wallOf   = path, named, wallOf
+                sq[#sq + 1], w[#w + 1], d[#d + 1], u[#u + 1]    = sq[1], w[1], d[1], u[1]
+                road.points, road.widths, road.depths, road.ups = sq, w, d, u
+                road.sharp, road.ring, road.corners             = true, ring, at
+                local du                                        = C.flat(pts[2] - pts[1])
+                road.frame                                      = {o = vec3(pts[1].x, pts[1].y, 0), u = (du:length() > 1e-9) and du:normalized() or vec3(1, 0, 0)}
+                if hollow and road.windows.inside then
+                    local In    = require("editor/mage/modules/Inside")
+                    road.inside = In.resolve(In.inner(road), road.windows.inside)
+                end
+                if road.windows and road.windows.stairs then road.stairs = require("editor/mage/modules/Inside").stairsAll(road) end
+                if hollow and road.windows.holes then
+                    local In   = require("editor/mage/modules/Inside")
+                    road.holes = {}
+                    for _, h in ipairs(road.windows.holes) do
+                        local pts = {}
+                        for k, q in ipairs(h.pts) do pts[k] = In.toWorld(road.frame, q) end
+                        road.holes[#road.holes + 1] = {pts = pts, at = h.at}
+                    end
+                end
+            end
+        end
+    end
+    if isMesh and not road.building then
+        local k         = axisField("kind")
+        local way, surf = dynValue(obj, k .. "way"), dynValue(obj, k .. "surf")
+        if require("editor/mage/modules/Structs").kindOf(dynValue(obj, k)) then M.leadKnots(road, obj, k) end
+        M.structure(road, dynValue(obj, k), dynValue(obj, k .. "style"), dynValue(obj, k .. "bottom"),
+                    {wall = dynValue(obj, k .. "wall"), ceiling = dynValue(obj, k .. "ceiling"), top = dynValue(obj, k .. "floor"), portal = dynValue(obj, k .. "portal")},
+                    {marks = dynValue(obj, k .. "marks") ~= "off", way = (way == "one" or way == "two") and way or nil, flip = dynValue(obj, k .. "flip") == "on",
+                     surface = (surf == "concrete" or surf == "asphalt") and surf or nil, set = require("editor/mage/core/Lanes").parse(dynValue(obj, k .. "lanes")), rail = dynValue(obj, k .. "rail")})
+        if road.kind then
+            if dynValue(obj, k .. "bank") == "on" or (dynValue(obj, k .. "bankoff") or "") ~= "" then road.roll = true end
+            require("editor/mage/modules/Joints").prepare(road)
         end
     end
     if road.propsStr then road.props = Drops.parse(road.propsStr) end
@@ -280,8 +540,54 @@ local function readRoad(id)
     return road
 end
 
+function M.leadKnots(road, obj, k)
+    local Fit   = require("editor/mage/core/Fit")
+    local pts   = road.points
+    local auto  = dynValue(obj, k .. "auto") == "on"
+    local leads = Fit.leadsOf(pts, auto, dynValue(obj, k .. (auto and "lead" or "ends")))
+    local add   = leads and Fit.knots(pts, leads)
+    if not add then return end
+    local function put(at, from, p)
+        table.insert(road.points, at, p)
+        table.insert(road.widths, at, road.widths[from])
+        table.insert(road.depths, at, road.depths[from])
+        table.insert(road.ups, at, road.ups[from])
+        if road.joints then
+            local j = {}
+            for i, v in pairs(road.joints) do j[(i >= at) and (i + 1) or i] = v end
+            road.joints = j
+        end
+    end
+    if add[2] then put(#pts, #pts, add[2]) end
+    if add[1] then put(2, 1, add[1]) end
+end
+
+local lineSel = {ids = {}}
+
 local function selectedIds()
-    return editor.selection.object or {}
+    local sel = editor.selection.object or {}
+    if #lineSel.ids == 0 then return sel end
+    if lineSel.tbl ~= editor.selection.object or lineSel.key ~= table.concat(sel, ",") then
+        lineSel.ids = {}
+        return sel
+    end
+    local out = {}
+    for i, id in ipairs(sel) do out[i] = id end
+    for _, id in ipairs(lineSel.ids) do out[#out + 1] = id end
+    return out
+end
+
+function M.select(ids)
+    local scene, lines = {}, {}
+    for _, id in ipairs(ids or {}) do
+        if Store.isLine(id) then lines[#lines + 1] = id elseif not Store.isGhost(id) then scene[#scene + 1] = id end
+    end
+    if #scene > 0 or #lines == 0 then
+        if #scene > 0 then editor.selectObjects(scene) else editor.clearObjectSelection() end
+    elseif #(editor.selection.object or {}) > 0 then
+        editor.clearObjectSelection()
+    end
+    lineSel.ids, lineSel.tbl, lineSel.key = lines, editor.selection.object, table.concat(editor.selection.object or {}, ",")
 end
 
 -- =============================================================================
@@ -289,12 +595,13 @@ end
 -- =============================================================================
 
 local function hideRoadOnce(id)
-    if hiddenRoads[id] ~= nil then return end
-    if sweep and sweep.hidden[id] then
-        hiddenRoads[id], sweep.hidden[id] = sweep.hidden[id], nil
+    if skel.ids[id] then return end
+    local obj = Store.find(id)
+    if hiddenRoads[id] == nil and sweep and sweep.hidden[id] then hiddenRoads[id], sweep.hidden[id] = sweep.hidden[id], nil end
+    if hiddenRoads[id] ~= nil then
+        if obj and hiddenRoads[id].set and obj.hidden ~= true then obj.hidden = true end
         return
     end
-    local obj = Store.find(id)
     if not obj then return end
     local was       = (obj.hidden == true)
     hiddenRoads[id] = {was = was, set = true}
@@ -302,8 +609,10 @@ local function hideRoadOnce(id)
 end
 
 local function unhide(id, rec, keepMesh)
+    if skel.ids[id] then return end
     local obj = Store.find(id)
-    if obj and rec and not (keepMesh and obj:getClassName() == "MeshRoad") and (obj.hidden == true) == rec.set then obj.hidden = rec.was end
+    if not obj then live.gone[id] = rec return end
+    if rec and not (keepMesh and obj:getClassName() == "MeshRoad") and (obj.hidden == true) == rec.set then obj.hidden = rec.was end
 end
 
 local function restoreHiddenRoads(keepMesh)
@@ -328,9 +637,16 @@ local function flushRetired(all)
     retired = keep
 end
 
+function live.home(name)
+    if not live.moved[name] then return end
+    previewMeshes[name]:setTransform(mr.matrixOf(vec3(0, 0, 0), vec3(0, 1, 0)))
+    live.moved[name] = nil
+end
+
 local function dropMesh(name)
     local o = previewMeshes[name]
     previewMeshes[name], previewSrc[name] = nil, nil
+    live.moved[name]                      = nil
     retire(o)
 end
 
@@ -339,8 +655,7 @@ local function dropGroups(id)
     groupsOf[id], builtMeshes[id] = nil, nil
 end
 
-local function areaUnits()
-    local idx  = mr.readIndex(editor.getLevelPath())
+local function areaUnits(idx)
     local need = {}
     if not idx then return need end
     for _, u in pairs(idx.units) do need[u.cell] = (need[u.cell] or 0) + 1 end
@@ -359,12 +674,19 @@ local function clearPreview(keepMesh)
     end
     previewMeshes, previewSrc, builtMeshes = {}, {}, {}
     groupsOf, restMesh                     = {}, {}
-    restOf                                 = {}
+    live.need                              = {}
+    C.bgDrop("exact")
+    restOf = {}
     restoreHiddenRoads(keepMesh)
     lastPaths, lastNb        = nil, {}
     rendered                 = {}
+    renderNo                 = renderNo + 1
     pendingSince, pendingSig = {}, {}
     queue                    = {}
+    if (unbuilt.on and next(unbuilt.ids) and not unbuilt.hold) or next(skel.ids) then
+        follow, watch = nil, nil
+        unbuilt.render({})
+    end
 end
 
 local function endSweep()
@@ -381,7 +703,9 @@ local function endSweep()
             restMesh[cell] = nil
         end
     end
-    for id, rec in pairs(sweep.hidden) do unhide(id, rec) end
+    for id, rec in pairs(sweep.hidden) do
+        if Store.find(id) then unhide(id, rec) else hiddenRoads[id] = hiddenRoads[id] or rec end
+    end
     sweep = nil
 end
 
@@ -391,6 +715,7 @@ local function beginSweep()
     hiddenRoads, restOf      = {}, {}
     lastPaths, lastNb        = nil, {}
     rendered                 = {}
+    renderNo                 = renderNo + 1
     pendingSince, pendingSig = {}, {}
     queue                    = {}
 end
@@ -410,54 +735,8 @@ local function sweepOrphans()
     return n
 end
 
-local function underSignature(under)
-    local parts = {}
-    for _, u in ipairs(under or {}) do
-        parts[#parts + 1] = string.format("%.3f,%.3f", u.top, u.base)
-        for _, p in ipairs(u.poly) do parts[#parts + 1] = string.format("%.3f,%.3f", p.x, p.y) end
-    end
-    return table.concat(parts, ";")
-end
-
-local function touchSignature(road)
-    local parts = {}
-    for _, f in ipairs({"right", "left", "start", "end"}) do parts[#parts + 1] = tostring(road.covered[f]) end
-    parts[#parts + 1] = tostring(road.cut.start) .. "," .. tostring(road.cut["end"])
-    for _, f in ipairs({"right", "left"}) do
-        for _, c in ipairs(road.cut[f]) do parts[#parts + 1] = string.format("%.3f,%.3f", c[1], c[2]) end
-        parts[#parts + 1] = "/"
-    end
-    for _, f in ipairs({"right", "left", "start", "end"}) do
-        for _, c in ipairs(road.walls[f]) do parts[#parts + 1] = string.format("%.3f,%.3f", c[1], c[2]) end
-        parts[#parts + 1] = "/"
-    end
-    return table.concat(parts, ";")
-end
-
 local function roadSignature(road)
-    local parts = {tostring(#road.points), tostring(road.source),
-                   tostring(road.curb), tostring(road.walk),
-                   tostring(road.wall), tostring(road.roll),
-                   tostring(road.bottom), tostring(road.ends),
-                   tostring(road.profile), tostring(road.overObjects), tostring(road.overSurface), tostring(road.noTop),
-                   tostring(road.ground), tostring(road.roof), underSignature(road.under), tostring(road.propsStr), tostring(road.dropsStr), tostring(road.fixStr),
-                   tostring(road.priority), Gate.encode(road.gates), Window.encode(road.windows)}
-    for _, k in ipairs({"height", "strip", "angle", "exposed", "corner", "tip"}) do parts[#parts + 1] = tostring(road.curbDims and road.curbDims[k]) end
-    if road.cut then parts[#parts + 1] = touchSignature(road) end
-    for _, f in ipairs(features) do
-        parts[#parts + 1] = tostring(road[f.key])
-        local dims = road[f.key .. "Dims"] or {}
-        for _, fd in ipairs(f.fields or {}) do parts[#parts + 1] = tostring(dims[fd.key]) end
-    end
-    for i = 1, #road.points do
-        local p = road.points[i]
-        local u = road.ups and road.ups[i]
-        parts[#parts + 1] = string.format("%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f",
-                                          p.x, p.y, p.z, road.widths[i] or 0,
-                                          road.depths and road.depths[i] or 0,
-                                          u and u.x or 0, u and u.y or 0)
-    end
-    return table.concat(parts, "|")
+    return C.sigText(road)
 end
 
 local function meshesOf(id)
@@ -509,9 +788,20 @@ end
 
 local buildUnit
 
+function live.stale(c)
+    if c.world == C.world() and c.seq == Store.changes() then return false end
+    c.world, c.seq = C.world(), Store.changes()
+    return true
+end
+
+function live.autoFresh()
+    crossCache.world, parkCache.world, parkCache.seq, live.autoNear.world, live.autoMemo = -1, -1, -1, -1, {}
+end
+
 local function crossings()
-    if os.clock() - crossCache.at < autoLife then return crossCache.list end
-    local list = {}
+    if crossCache.world == C.world() then return crossCache.list end
+    crossCache.world = C.world()
+    local list       = {}
     for _, nm in ipairs(scenetree.findClassObjects("DecalRoad") or {}) do
         local obj = scenetree.findObject(nm)
         local n   = obj and obj:getNodeCount() or 0
@@ -522,24 +812,42 @@ local function crossings()
             end
         end
     end
-    crossCache = {at = os.clock(), list = list}
+    crossCache.list = list
     return list
 end
 
 local function parkRoads()
-    if os.clock() - parkCache.at < autoLife then return parkCache.ids end
-    local ids = {}
-    for _, nm in ipairs(scenetree.findClassObjects("MeshRoad") or {}) do
-        local obj = scenetree.findObject(nm)
-        local w   = obj and dynValue(obj, axisField("windows"))
-        if w and w:find('"park"', 1, true) then ids[#ids + 1] = obj:getID() end
+    local P, fresh = parkCache, false
+    local function isPark(obj)
+        local w = obj and dynValue(obj, axisField("windows"))
+        return w ~= nil and w:find('"park"', 1, true) ~= nil
     end
-    for _, id in ipairs(Store.list()) do
-        local w = dynValue(Store.find(id), axisField("windows"))
-        if w and w:find('"park"', 1, true) then ids[#ids + 1] = id end
+    if P.world ~= C.world() then
+        P.world, P.scene, fresh = C.world(), {}, true
+        for _, nm in ipairs(scenetree.findClassObjects("MeshRoad") or {}) do
+            local obj = scenetree.findObject(nm)
+            if isPark(obj) then P.scene[#P.scene + 1] = obj:getID() end
+        end
     end
-    parkCache = {at = os.clock(), ids = ids}
-    return ids
+    if P.seq ~= Store.changes() then
+        local ids = Store.since(P.seq)
+        if not ids then
+            ids, P.set = {}, {}
+            for _, id in ipairs(Store.list()) do ids[id] = true end
+        end
+        for id in pairs(ids) do P.set[id] = isPark(Store.find(id)) or nil end
+        P.seq, fresh = Store.changes(), true
+    end
+    if fresh then
+        P.ids = {}
+        for _, id in ipairs(P.scene) do
+            if scenetree.findObjectById(id) then P.ids[#P.ids + 1] = id end
+        end
+        local own = tableKeys(P.set)
+        table.sort(own, function(a, b) return a > b end)
+        for _, id in ipairs(own) do P.ids[#P.ids + 1] = id end
+    end
+    return P.ids
 end
 
 local function boxOf(pts, pad)
@@ -553,7 +861,20 @@ end
 
 local function parksNear(road, pad)
     local lo, hi = boxOf(road.points, pad)
-    local out    = {}
+    local segs   = C.newGrid(parkRule.cell)
+    local pts    = road.points
+    for i = 2, #pts do
+        local a, b = pts[i - 1], pts[i]
+        local s    = {lx = math.min(a.x, b.x) - pad, ly = math.min(a.y, b.y) - pad, hx = math.max(a.x, b.x) + pad, hy = math.max(a.y, b.y) + pad}
+        C.gridAdd(segs, s, s.lx, s.ly, s.hx, s.hy)
+    end
+    local function along(bl, bh)
+        for _, s in ipairs(C.gridNear(segs, bl.x, bl.y, bh.x, bh.y)) do
+            if s.lx <= bh.x and s.hx >= bl.x and s.ly <= bh.y and s.hy >= bl.y then return true end
+        end
+        return false
+    end
+    local out = {}
     for _, id in ipairs(parkRoads()) do
         local obj    = Store.find(id)
         local bl, bh = vec3(math.huge, math.huge, 0), vec3(-math.huge, -math.huge, 0)
@@ -563,11 +884,11 @@ local function parksNear(road, pad)
             bl      = vec3(math.min(bl.x, q.x - h), math.min(bl.y, q.y - h), 0)
             bh      = vec3(math.max(bh.x, q.x + h), math.max(bh.y, q.y + h), 0)
         end
-        local near = bl.x <= hi.x and bh.x >= lo.x and bl.y <= hi.y and bh.y >= lo.y
+        local near = bl.x <= hi.x and bh.x >= lo.x and bl.y <= hi.y and bh.y >= lo.y and along(bl, bh)
         local r    = near and readRoad(id)
         if r and r.parkSig then
             local e = mr.parks[id]
-            if not e or e.sig ~= r.parkSig then
+            if not e or e.sig ~= r.parkSig or e.land ~= require("editor/mage/core/Window").parkLand(e.list) then
                 r.parkProbe = true
                 buildUnit(r)
                 e = mr.parks[id]
@@ -579,27 +900,28 @@ local function parksNear(road, pad)
 end
 
 local function nearSeg(pts, ws, q, closed)
-    local n                   = #pts
-    local best, bi, bt, right = math.huge, 1, 0.0, vec3(1, 0, 0)
-    local f                   = C.flat(q)
+    local n                    = #pts
+    local best, bi, bt, rx, ry = math.huge, 1, 0.0, 1.0, 0.0
+    local qx, qy               = q.x, q.y
     for i = 1, closed and n or (n - 1) do
-        local j    = (i % n) + 1
-        local a, b = C.flat(pts[i]), C.flat(pts[j])
-        local d    = b - a
-        local l2   = d:dot(d)
+        local a, b   = pts[i], pts[(i % n) + 1]
+        local ax, ay = a.x, a.y
+        local dx, dy = b.x - ax, b.y - ay
+        local l2     = dx * dx + dy * dy
         if l2 > 1e-12 then
-            local t  = math.max(0.0, math.min(1.0, (f - a):dot(d) / l2))
-            local dd = (a + d * t - f):length()
+            local t      = math.max(0.0, math.min(1.0, ((qx - ax) * dx + (qy - ay) * dy) / l2))
+            local ex, ey = ax + t * dx - qx, ay + t * dy - qy
+            local dd     = math.sqrt(ex * ex + ey * ey)
             if dd < best then
-                local u             = d:normalized()
-                best, bi, bt, right = dd, i, t, vec3(u.y, -u.x, 0)
+                local r              = 1 / (math.sqrt(dx * dx + dy * dy) + 1e-30)
+                best, bi, bt, rx, ry = dd, i, t, dy * r, -(dx * r)
             end
         end
     end
     local j  = (bi % n) + 1
     local p  = pts[bi] + (pts[j] - pts[bi]) * bt
     local hw = (ws[bi] + (ws[j] - ws[bi]) * bt) / 2.0
-    return best, C.flat(q - p):dot(right), hw
+    return best, (qx - p.x) * rx + (qy - p.y) * ry, hw
 end
 
 local function withAuto(road)
@@ -609,8 +931,19 @@ local function withAuto(road)
     local sign   = Drops.roadSign(road, road.props)
     local add    = {}
     if road.props.cross then
-        for _, c in ipairs(crossings()) do
-            local d, side, hw = nearSeg(pts, road.widths, c.p, closed)
+        local list           = crossings()
+        local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+        if #list > 0 then
+            local pad = 0.0
+            for _, w in ipairs(road.widths) do pad = math.max(pad, w) end
+            pad = pad / 2.0 + crossReach + 0.01
+            for _, q in ipairs(pts) do
+                x0, y0, x1, y1 = math.min(x0, q.x - pad), math.min(y0, q.y - pad), math.max(x1, q.x + pad), math.max(y1, q.y + pad)
+            end
+        end
+        for _, c in ipairs(list) do
+            local d, side, hw = math.huge, 0.0, 0.0
+            if c.p.x >= x0 and c.p.x <= x1 and c.p.y >= y0 and c.p.y <= y1 then d, side, hw = nearSeg(pts, road.widths, c.p, closed) end
             if d <= hw + crossReach and side * sign > -0.05 then
                 add[#add + 1] = {at = 0.0, pt = c.p, len = math.max(Drops.dropLimits.len[1], c.w), side = "road", auto = true, kind = "cross"}
             end
@@ -619,8 +952,8 @@ local function withAuto(road)
     if road.props.park then
         local wide = 0.0
         for _, w in ipairs(road.widths) do wide = math.max(wide, w) end
-        for _, k in ipairs(parksNear(road, wide / 2.0 + parkPad)) do
-            add[#add + 1] = {at = 0.0, pt = k.o, parkO = k.o, inward = k.inward, farZ = k.o.z, len = k.w, side = "both", park = true, auto = true, kind = "park"}
+        for _, k in ipairs(parksNear(road, wide / 2.0 + parkRule.pad)) do
+            add[#add + 1] = {at = 0.0, pt = k.o, parkO = k.o, inward = k.inward, farZ = k.o.z, slant = k.slant, len = k.w, side = "both", park = true, auto = true, kind = "park"}
         end
     end
     local off, kept = {}, {}
@@ -646,6 +979,112 @@ local function withAuto(road)
     return out
 end
 
+live.keyOf = setmetatable({}, {__mode = "k"})
+
+live.ground = require("editor/mage/core/Ground")
+
+function live.walkKey(road)
+    if not road.points or road.source == "meshroad" or road.building or road.light or road.jointArea or road.jointLinks then return nil end
+    local hit = live.keyOf[road]
+    if hit and hit.rev == C.groundRev and hit.cfg == G.getStyleCfg() then return hit.key end
+    local parts = {roadSignature(road), tostring(G.getStyleCfg()), tostring(C.groundRev), tostring(live.ground.sigAlong(road.points, road.widths, 4.0)), (road.overObjects or road.overSurface) and ("w" .. C.world()) or ""}
+    if road.props and (road.props.cross or road.props.park) then
+        local sig = parts[1] .. "|" .. tostring(C.world()) .. "|" .. tostring(Store.changes())
+        local am  = live.autoMemo[road.id]
+        if not (am and am.sig == sig) then
+            am         = {sig = sig, parts = {}}
+            local auto = withAuto(road)
+            for _, d in ipairs(auto ~= road and auto.drops or {}) do
+                if d.auto then am.parts[#am.parts + 1] = string.format("%s:%.2f,%.2f,%.2f:%.2f:%s", d.kind, d.pt.x, d.pt.y, d.pt.z, d.len or 0, tostring(d.fix ~= nil)) end
+            end
+            live.autoMemo[road.id] = am
+        end
+        for _, x in ipairs(am.parts) do parts[#parts + 1] = x end
+    end
+    local key        = table.concat(parts, "|")
+    live.keyOf[road] = {key = key, rev = C.groundRev, cfg = G.getStyleCfg()}
+    return key
+end
+
+function live.finalKey(road, plan)
+    local key = live.walkKey(road)
+    if not key then return nil end
+    local parts = {key}
+    for _, nb in ipairs(plan and plan.neighbors[road] or {}) do
+        local k = live.walkKey(nb)
+        if not k then return nil end
+        parts[#parts + 1] = k .. "|" .. tostring(O.wins(road, nb))
+    end
+    return table.concat(parts, "||")
+end
+
+function live.plain(road)
+    return setmetatable({noCapStart = false, noCapEnd = false, styleKey = false}, {__index = road})
+end
+
+function live.walkBuild(road)
+    local wk  = live.walkKey(road)
+    local was = wk and live.walks[road.id]
+    local e   = was and ((was[1] and was[1].key == wk and was[1]) or (was[2] and was[2].key == wk and was[2]))
+    if e then
+        mr.lastBuild, mr.dropLog[road.id] = e.lb, e.drops
+        return e.meshes, e.err
+    end
+    local meshes, err = buildUnit(road)
+    if wk and meshes then
+        live.walks[road.id] = {{key = wk, road = road, meshes = meshes, err = err, lb = mr.lastBuild, drops = mr.dropLog[road.id]}, was and was[1]}
+    end
+    return meshes, err
+end
+
+live.autoNear = {world = -1, seq = -1, parks = {}}
+
+function live.autoSig(road)
+    if road.source == "meshroad" or not road.points or not (road.props and (road.props.cross or road.props.park)) then return "" end
+    local wide = 0.0
+    for _, w in ipairs(road.widths) do wide = math.max(wide, w) end
+    local lo, hi = boxOf(road.points, wide / 2.0 + math.max(crossReach, parkRule.pad))
+    local near   = false
+    if road.props.cross then
+        for _, c in ipairs(crossings()) do
+            if c.p.x >= lo.x and c.p.x <= hi.x and c.p.y >= lo.y and c.p.y <= hi.y then near = true break end
+        end
+    end
+    if not near and road.props.park then
+        local ids = parkRoads()
+        if live.stale(live.autoNear) then
+            live.autoNear.parks = {}
+            for _, id in ipairs(ids) do
+                local obj = Store.find(id)
+                local b   = {math.huge, math.huge, -math.huge, -math.huge}
+                for i = 0, (obj and obj:getNodeCount() or 0) - 1 do
+                    local q = obj:getNodePosition(i)
+                    local h = obj:getNodeWidth(i) / 2.0
+                    b[1], b[2], b[3], b[4] = math.min(b[1], q.x - h), math.min(b[2], q.y - h), math.max(b[3], q.x + h), math.max(b[4], q.y + h)
+                end
+                live.autoNear.parks[#live.autoNear.parks + 1] = b
+            end
+        end
+        for _, b in ipairs(live.autoNear.parks) do
+            if b[1] <= hi.x and b[3] >= lo.x and b[2] <= hi.y and b[4] >= lo.y then near = true break end
+        end
+    end
+    if not near then return "" end
+    local auto  = withAuto(road)
+    local parts = {}
+    for _, list in ipairs({auto ~= road and auto.drops or {}, autoOff[road.id] or {}}) do
+        for _, d in ipairs(list) do
+            if d.auto then parts[#parts + 1] = string.format("%s:%.2f,%.2f,%.2f:%.2f:%s", d.kind, d.pt.x, d.pt.y, d.pt.z, d.len or 0, (d.inward and string.format("%.2f,%.2f", d.inward.x, d.inward.y) or "") .. (d.slant and string.format(":%.2f,%.2f", d.slant.l, d.slant.r) or "")) end
+        end
+        parts[#parts + 1] = "/"
+    end
+    return (#parts > 2) and table.concat(parts, "|") or ""
+end
+
+function live.shownSig(road)
+    return roadSignature(road) .. "|" .. live.autoSig(road)
+end
+
 local function autoDrops(road)
     if road.source == "meshroad" or not (road.props and (road.props.cross or road.props.park)) then return {} end
     local p   = road.points
@@ -653,12 +1092,25 @@ local function autoDrops(road)
                               string.format("%.2f,%.2f", p[#p].x, p[#p].y)}, "|")
     local hit = autoCache[road.id]
     if not (hit and hit.key == key) then
-        mr.dropLog[road.id] = nil
-        buildUnit(road)
-        hit                 = {key = key, list = {}}
-        for _, d in ipairs(mr.dropLog[road.id] or {}) do
+        local base = live.walkKey(live.plain(road))
+        local was  = live.walks[road.id]
+        local e    = nil
+        for k = 1, base and was and 2 or 0 do
+            local w = was[k]
+            if w and not e then
+                w.base = w.base or live.walkKey(live.plain(w.road))
+                if w.base == base then e = w end
+            end
+        end
+        if not e then
+            mr.dropLog[road.id] = nil
+            live.walkBuild(road)
+        end
+        hit = {key = key, list = {}}
+        for _, d in ipairs((e and e.drops) or mr.dropLog[road.id] or {}) do
             if d.auto then hit.list[#hit.list + 1] = d end
         end
+        withAuto(road)
         for _, e in ipairs(autoOff[road.id] or {}) do hit.list[#hit.list + 1] = {kind = e.kind, pt = e.pt, fix = e.fix, off = true, len = e.len, auto = true} end
         autoCache[road.id] = hit
     end
@@ -666,30 +1118,44 @@ local function autoDrops(road)
 end
 
 function buildUnit(road)
+    C.bgRestart("exact")
     if road.source ~= "meshroad" and road.props and (road.props.cross or road.props.park) then road = withAuto(road) end
-    G.setStyleKeys(resolveStyle(road))
-    mrState.curbMat, mrState.curbBand0, mrState.wallStyle = nil, false, nil
-    mrState.orient                                        = (road.source == "meshroad")
-    if road.source == "meshroad" then
-        mrState.curbMat   = mr.meshCurb(road)
-        mrState.curbBand0 = true
-        local ws          = mr.styleFor(road.wall, "wall")
-        if ws and ws.material then mrState.wallStyle = ws end
+    local J = road.jointRefine and require("editor/mage/modules/Joints")
+    if J then J.refine(road) end
+    C.bgPause()
+    local function once()
+        G.setStyleKeys(resolveStyle(road))
+        mrState.curbMat, mrState.curbBand0, mrState.wallStyle = nil, false, nil
+        mrState.orient                                        = (road.source == "meshroad")
+        if road.source == "meshroad" then
+            mrState.curbMat   = mr.meshCurb(road)
+            mrState.curbBand0 = true
+            local ws          = mr.styleFor(road.wall, "wall")
+            if ws and ws.material then mrState.wallStyle = ws end
+            local bs = road.kind == "bridge" and road.looks and mr.styleFor(road.looks.bottom, "wall")
+            if bs and bs.material then mrState.bottomStyle = bs end
+        end
+        G.setCurb(road.curbDims)
+        if road.overSurface then mr.surfaceBegin() end
+        local ok, meshes, err = pcall(function()
+            if road.isIsland then return buildIslandMesh(road) end
+            return buildRoadMesh(road)
+        end)
+        mr.surfaceEnd()
+        G.setCurb(nil)
+        mrState.curbMat, mrState.curbBand0, mrState.orient = nil, false, false
+        mrState.wallStyle, mrState.vBase                   = nil, 0.0
+        mrState.bottomStyle                                = nil
+        if not ok then
+            log('E', logTag, "build failed for " .. tostring(road.name or road.id) .. ": " .. tostring(meshes))
+            return nil, buildError
+        end
+        return meshes, err
     end
-    G.setCurb(road.curbDims)
-    if road.overSurface then mr.surfaceBegin() end
-    local ok, meshes, err = pcall(function()
-        if road.isIsland then return buildIslandMesh(road) end
-        return buildRoadMesh(road)
-    end)
-    mr.surfaceEnd()
-    G.setCurb(nil)
-    mrState.curbMat, mrState.curbBand0, mrState.orient = nil, false, false
-    mrState.wallStyle, mrState.vBase                   = nil, 0.0
-    if not ok then
-        log('E', logTag, "build failed for " .. tostring(road.name or road.id) .. ": " .. tostring(meshes))
-        return nil, buildError
-    end
+    local meshes, err = once()
+    C.bgPause()
+    if meshes and (road.jointArea or road.jointLinks) then meshes = require("editor/mage/modules/Joints").finish(road, meshes) end
+    C.bgPause()
     return meshes, err
 end
 
@@ -701,8 +1167,20 @@ local function unitKey(road)
 end
 
 local function shownUnit(road)
-    local meshes, err = buildUnit(road)
-    local key         = meshes and unitKey(road)
+    if skel.has(road) then
+        mr.lastBuild = nil
+        return {}
+    end
+    local own = road.kind and road.source == "meshroad" and not road.building
+    local sig = own and (roadSignature(road) .. (road.light and "|light" or ""))
+    local hit = own and live.kept[road.id]
+    if hit and hit.sig == sig and hit.cfg == G.getStyleCfg() then
+        mr.lastBuild = hit.lb
+        return hit.meshes, hit.err
+    end
+    local meshes, err = live.walkBuild(road)
+    if own and meshes then live.kept[road.id] = {sig = sig, cfg = G.getStyleCfg(), meshes = meshes, err = err, lb = mr.lastBuild} end
+    local key = meshes and unitKey(road)
     if key then
         kept[key]        = meshes
         keptInfo[meshes] = {err = err, lb = mr.lastBuild, cfg = G.getStyleCfg()}
@@ -721,11 +1199,12 @@ local function keptUnit(road)
     return buildUnit(road)
 end
 
-local function storeMat(name, src, fix, keep)
+local function storeMat(name, src, fix, keep, again)
     local levelPath = C.levelDir()
-    local def       = (levelPath or not keep) and C.matDef(C.readJson(src), name)
+    local whole     = type(src) == "table"
+    local def       = whole and deepcopy(src) or (levelPath or not keep) and deepcopy(C.matAt(src, name))
     if type(def) ~= "table" then return false end
-    local dir = src:match("^(.*/)[^/]*$")
+    local dir = whole and "" or src:match("^(.*/)[^/]*$")
     for _, st in ipairs(type(def.Stages) == "table" and def.Stages or {}) do
         if type(st) == "table" then
             for k, v in pairs(st) do
@@ -735,7 +1214,7 @@ local function storeMat(name, src, fix, keep)
     end
     def.name, def.persistentId = def.name or name, nil
     fix(def)
-    if not keep then return C.loadMaterials({{name = def.name, def = def}}) end
+    if not keep then return C.loadMaterials({{name = def.name, def = def}}, again) end
     return C.storeMaterials(levelPath .. mr.daeDir .. matsFile, {{name = def.name, def = def}})
 end
 
@@ -754,10 +1233,12 @@ local function tinted(def, rgb)
 end
 
 local function packCopy(src)
-    local name = src:sub(#Modules.packRoot + 1):match("^([^/]+)/")
-    local out  = C.levelDir() .. mr.daeDir .. "pack_textures/" .. name .. "/"
+    local mine = src:lower():startswith(Modules.objDir)
+    local name = not mine and src:sub(#Modules.packRoot + 1):match("^([^/]+)/")
+    local from = mine and Modules.objDir or (Modules.packRoot .. name .. "/")
+    local out  = C.levelDir() .. mr.daeDir .. (mine and "objects/" or (M.texDir .. name .. "/"))
     packCopies[out] = packCopies[out] or C.newCopies()
-    return function(def) C.relocate(def, src:match("^(.*/)"), Modules.packRoot .. name .. "/", out, packCopies[out]) end
+    return function(def) C.relocate(def, src:match("^(.*/)"), from, out, packCopies[out]) end
 end
 
 local function wallIndex(dirs)
@@ -805,17 +1286,31 @@ local function bareTint(name, keep)
     end)
 end
 
+live.matHomes = {matsFile, "mage_bat.materials.json", "mage.materials.json", "mage_fix.materials.json"}
+
+function live.inMap(dir, name)
+    for _, f in ipairs(live.matHomes) do
+        if C.matKept(dir .. f, name) then return true end
+    end
+    return false
+end
+
+function live.keepMat(name)
+    return require("editor/mage/modules/BuildingArchitect").keep(name)
+end
+
 local function needMat(name, keep)
     if tostring(name):find("^mage_tint_") then bareTint(name, keep) end
     local pack = Modules.packMat(name)
     if pack then return storeMat(name, pack, (keep and C.levelDir()) and packCopy(pack) or function() end, keep) end
-    local src  = Modules.levelMats[name] or Modules.matSrc(name)
-    local here = C.levelDir()
-    local away = keep and src and here and src:lower():startswith("/levels/") and not src:lower():startswith(here:lower())
-    if scenetree.findObject(name) and not (keep and C.loadedHere(name)) and not away then return end
+    local src       = Modules.levelMats[name] or Modules.matSrc(name)
+    local here      = C.levelDir()
+    local away      = keep and src and here and src:lower():startswith("/levels/") and not src:lower():startswith(here:lower())
     local hex, base = tostring(name):match("^mage_tint_(%x%x%x%x%x%x)_(.+)$")
-    local packed    = hex and Modules.packMat(base)
-    local from      = hex and (Modules.tintSrc[base] or packed or Modules.levelMats[base] or Modules.matSrc(base) or wallSrc(base))
+    local lost      = keep and here and (hex or (not src and Modules.ownMat(name))) and not live.inMap(here .. mr.daeDir, name)
+    if scenetree.findObject(name) and not (keep and C.loadedHere(name)) and not away and not lost then return end
+    local packed = hex and Modules.packMat(base)
+    local from   = hex and (Modules.tintSrc[base] or packed or Modules.levelMats[base] or Modules.matSrc(base) or live.keepMat(base) or wallSrc(base))
     if from then
         local rgb  = {tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255}
         local move = (packed and keep and C.levelDir()) and packCopy(packed) or function() end
@@ -827,9 +1322,8 @@ local function needMat(name, keep)
     elseif src then
         if away and awayKept[here .. name] and scenetree.findObject(name) then return end
         if storeMat(name, src, function() end, keep) and away then awayKept[here .. name] = true end
-    elseif name == Modules.darkMat then
-        local e = {{name = name, def = {name = name, mapTo = name, class = "Material", version = 1.5,
-                   Stages = {{baseColorFactor = {0.03, 0.03, 0.03, 1}, roughnessFactor = 1, metallicFactor = 0}, {}, {}, {}}}}}
+    elseif Modules.ownMat(name) then
+        local e = {{name = name, def = deepcopy(Modules.ownMat(name))}}
         if not keep then return C.loadMaterials(e) end
         if C.levelDir() then C.storeMaterials(C.levelDir() .. mr.daeDir .. matsFile, e) end
     end
@@ -905,7 +1399,7 @@ local function dropOld()
 end
 
 local function previewMat(sm)
-    if type(sm.material) ~= "string" then return sm.material end
+    if not sm.material then return nil end
     local name = sm.material
     local hex  = sm.tint and string.format("%02x%02x%02x", round(sm.tint[1] * 255), round(sm.tint[2] * 255), round(sm.tint[3] * 255))
     local memo = name .. "|" .. (hex or "")
@@ -938,9 +1432,22 @@ local function hasOverlay(def)
     return false
 end
 
+M.packLoaded = {}
+M.texDir     = "pack_textures/"
+M.forgetCopies = function() packCopies = {} end
+
+function M.packLoad(name)
+    local src = Modules.packMat(name)
+    local key = tostring(C.levelDir()) .. "|" .. tostring(name)
+    if not src or M.packLoaded[key] then return end
+    M.packLoaded[key] = true
+    storeMat(name, src, function() end, false, true)
+end
+
 local function wallMat(sm, keep)
     local name = sm.material
     if not name then return sm end
+    if not keep then M.packLoad(name) end
     if type(name) == "string" and name:find("^mage_tint_") then
         needMat(name, keep)
         return sm
@@ -948,10 +1455,13 @@ local function wallMat(sm, keep)
     local memo = keep and wallKept or wallCopy
     local copy = memo[name]
     if copy and not scenetree.findObject(copy) then copy = nil end
+    local own = keep and live.keepMat(name) or nil
     if copy == nil then
-        copy      = false
-        local src = wallSrc(name)
-        local def = src and C.matDef(C.readJson(src), name)
+        copy       = false
+        local pack = keep and Modules.packMat(name)
+        local src  = pack or own or wallSrc(name)
+        local def  = src and C.matAt(src, name)
+        local move = (pack and C.levelDir()) and packCopy(pack) or function() end
         if hasOverlay(def) then
             local nm = "mage_pvo_" .. name
             if (not keep and scenetree.findObject(nm)) or storeMat(name, src, function(d)
@@ -959,7 +1469,10 @@ local function wallMat(sm, keep)
                 for _, st in ipairs(stagesOf(d)) do
                     if type(st) == "table" then st.overlayMap = nil end
                 end
+                move(d)
             end, keep) then copy = nm end
+        elseif pack then
+            needMat(name, true)
         end
         memo[name] = copy
     end
@@ -972,7 +1485,7 @@ end
 local function keptWalls(meshes)
     local out = {}
     for i, sm in ipairs(meshes) do
-        local plain = sm.module or sm.material == Modules.darkMat or tostring(sm.material):find("^mage_tint_")
+        local plain = sm.module or Modules.ownMat(sm.material) or tostring(sm.material):find("^mage_tint_")
         out[i]      = plain and sm or wallMat(sm, true)
     end
     return out
@@ -997,19 +1510,19 @@ local function showRest(cell, area, keys)
     end
     hideRoadOnce(area:getID())
     restOf[cell] = true
-    local old    = restMesh[cell]
-    local fp     = stamp(plain)
+    local old = restMesh[cell]
+    local fp  = stamp(plain)
     if old and old.fp == fp and previewMeshes[old.name] then return end
     if old then dropMesh(old.name) end
     restMesh[cell] = nil
     if #plain == 0 then return end
-    meshCtr             = meshCtr + 1
-    local name          = meshPrefix .. "rest_" .. cell .. "_" .. tostring(meshCtr)
+    meshCtr    = meshCtr + 1
+    local name = meshPrefix .. "rest_" .. cell .. "_" .. tostring(meshCtr)
     previewMeshes[name] = newMesh(name, plain)
     restMesh[cell]      = {name = name, fp = fp}
 end
 
-local function hideStatics(paths)
+local function hideStatics(paths, idx)
     local count, need = {}, {}
     local cells, have = {}, nil
     local keys        = {}
@@ -1030,22 +1543,48 @@ local function hideStatics(paths)
         local o = n >= need[key] and scenetree.findObject(mr.daePrefix .. mr.buildingCell(key))
         if o then hideRoadOnce(o:getID()) end
     end
-    local idx = next(cells) and mr.readIndex(editor.getLevelPath()) or nil
     for cell, n in pairs(cells) do
         local names = {cell}
         for _, nm in ipairs(mr.piecesOf(cell, idx)) do names[#names + 1] = nm end
         for _, nm in ipairs(names) do
             local o = scenetree.findObject(mr.daePrefix .. nm)
             if o then
-                have = have or areaUnits()
+                have = have or areaUnits(idx)
                 if have[cell] and n >= have[cell] then hideRoadOnce(o:getID()) elseif not restOf[nm] then showRest(nm, o, keys[cell]) end
             end
         end
     end
 end
 
+function skel.has(road)
+    for _, sid in ipairs(road.srcIds or {road.id}) do
+        if skel.ids[sid] then return true end
+    end
+    return false
+end
+
 local function buildOne(road, overlapPlan, overlapCache)
-    local meshes, err = O.build(road, overlapPlan, shownUnit, overlapCache)
+    if skel.has(road) then
+        dropGroups(road.id)
+        return true
+    end
+    local base
+    if road.source == "meshroad" and not road.building and #(road.srcIds or {road.id}) == 1 then
+        base = {points = {}, ups = {}, sig = roadSignature(road), own = roadSignature(setmetatable({jointSig = false}, {__index = road})), light = road.light}
+        for i, q in ipairs(road.points) do base.points[i] = vec3(q) end
+        for i, q in ipairs(road.ups or {}) do base.ups[i] = vec3(q) end
+    end
+    local fk   = live.finalKey(road, overlapPlan)
+    local mine = fk and live.walks[road.id]
+    local fin  = mine and mine[1] and mine[1].final
+    local meshes, err
+    if fin and fin.key == fk then
+        meshes, err = fin.meshes, fin.err
+    else
+        meshes, err = O.build(road, overlapPlan, shownUnit, overlapCache)
+        mine        = fk and live.walks[road.id]
+        if meshes and mine and mine[1] then mine[1].final = {key = fk, meshes = meshes, err = err} end
+    end
     if not meshes then return false, err end
 
     local src = road.srcIds or {road.id}
@@ -1056,14 +1595,16 @@ local function buildOne(road, overlapPlan, overlapCache)
     end
     local parts, order = {}, {}
     for _, sm in ipairs(meshes) do
-        if sm.material == Modules.darkMat then needMat(sm.material) end
-        local key = partOf(sm)
-        if not parts[key] then
+        if Modules.ownMat(sm.material) then needMat(sm.material) end
+        local key = (sm.kind ~= "collision" and not sm.spot) and partOf(sm) or nil
+        if key and not parts[key] then
             parts[key]        = {}
             order[#order + 1] = key
         end
-        local l   = parts[key]
-        l[#l + 1] = sm.module and {verts = sm.verts, normals = sm.normals, uvs = sm.uvs, faces = sm.faces, material = previewMat(sm)} or wallMat(sm)
+        if key then
+            local l   = parts[key]
+            l[#l + 1] = sm.module and {verts = sm.verts, normals = sm.normals, uvs = sm.uvs, faces = sm.faces, material = previewMat(sm)} or wallMat(sm)
+        end
     end
     local own, now = groupsOf[road.id] or {}, {}
     for _, key in ipairs(order) do
@@ -1072,9 +1613,10 @@ local function buildOne(road, overlapPlan, overlapCache)
         if old and old.fp == fp and previewMeshes[old.name] then
             now[key]             = old
             previewSrc[old.name] = src
+            live.home(old.name)
         else
-            meshCtr             = meshCtr + 1
-            local name          = meshPrefix .. tostring(meshCtr) .. "_" .. key .. "_" .. tostring(road.id)
+            meshCtr    = meshCtr + 1
+            local name = meshPrefix .. tostring(meshCtr) .. "_" .. key .. "_" .. tostring(road.id)
             previewMeshes[name] = newMesh(name, parts[key])
             previewSrc[name]    = src
             now[key]            = {name = name, fp = fp}
@@ -1086,6 +1628,8 @@ local function buildOne(road, overlapPlan, overlapCache)
     end
     groupsOf[road.id]    = now
     builtMeshes[road.id] = meshes
+    live.built[road.id]  = base
+    if not road.light then live.need[road.id] = nil end
     for _, sid in ipairs(src) do hideRoadOnce(sid) end
     return true
 end
@@ -1093,8 +1637,8 @@ end
 local function pickSources(ids)
     local out, seen, hit = {}, {}, false
     for _, id in ipairs(ids) do
-        local obj  = Store.find(id)
-        local srcs = obj and previewSrc[obj:getName()]
+        local obj  = not Store.isGhost(id) and Store.find(id)
+        local srcs = obj and previewSrc[obj:getName()] or nil
         hit        = hit or srcs ~= nil
         for _, sid in ipairs(srcs or {id}) do
             if not seen[sid] then
@@ -1136,9 +1680,9 @@ local function chainOf(sel, candidates)
                 for _, p in ipairs(e) do
                     for _, q in ipairs(f) do
                         if not seen[oid] and (p - q):length() < tol then
-                            seen[oid]           = true
-                            out[#out + 1]       = oid
-                            queue[#queue + 1]   = oid
+                            seen[oid] = true
+                            out[#out + 1] = oid
+                            queue[#queue + 1] = oid
                         end
                     end
                 end
@@ -1153,11 +1697,35 @@ end
 -- RENDER
 -- =============================================================================
 
-local function collectUnits(ids, onRead)
+local endsOf = {round = "auto", flat = "flat"}
+
+function live.squareEnds(paths)
+    local T = require("editor/mage/modules/Structs")
+    for _, rd in ipairs(paths) do
+        local pts = rd.points
+        local n   = #pts
+        if n >= 2 and not rd.closed and rd.cap ~= "flat" then
+            local own  = rd.cap or endsOf[rd.props and rd.props.ends] or false
+            local caps = rd.capEnds or {own, own}
+            local a, b = caps[1], caps[2]
+            local function flat(cap, i, k)
+                local dir = C.flat(pts[i] - pts[k])
+                if cap == "round" or cap == "flat" then return cap end
+                if dir:length() > 1e-6 and T.meets(pts[i], dir:normalized(), rd.widths[i] / 2.0) then return "flat" end
+                return cap == "auto" and "round" or cap
+            end
+            a, b = flat(a, 1, 2), flat(b, n, n - 1)
+            if (a or b) and not (rd.cap and a == rd.cap and b == rd.cap) then rd.capEnds = {a, b} end
+        end
+    end
+end
+
+local function collectUnits(ids, onRead, tick)
     local roads, skipped = {}, 0
-    for _, id in ipairs(ids) do
+    for k, id in ipairs(ids) do
         local road = readRoad(id)
         if road then roads[#roads + 1] = road else skipped = skipped + 1 end
+        if tick then tick() end
     end
 
     table.sort(roads, function(a, b)
@@ -1180,6 +1748,7 @@ local function collectUnits(ids, onRead)
 
     local paths = mergeJunctions(rest)
     markJoinedEnds(paths)
+    live.squareEnds(paths)
     local hairpins, hairPairs = flushHairpinTips(paths)
 
     local unions = 0
@@ -1196,7 +1765,7 @@ local function collectUnits(ids, onRead)
                     for _, sid in ipairs(r.srcIds or {r.id}) do srcIds[#srcIds + 1] = sid end
                 end
                 made[#made + 1] = {
-                    id          = rdI.id, name = rdI.name, persistentId = rdI.persistentId,
+                    id          = rdI.id, name = rdI.name, persistentId = rdI.persistentId, seed = rdI.seed,
                     srcIds      = srcIds, ring = ring,
                     area        = math.abs(signedArea2D(ring)), parts = 2,
                     curb        = rdI.curb, walk = rdI.walk, profile = rdI.profile, curbDims = rdI.curbDims,
@@ -1273,8 +1842,7 @@ local function keepNeighbors(paths, plan)
     end
 end
 
-local function wholeUnits(ids)
-    local idx = mr.readIndex(editor.getLevelPath())
+local function wholeUnits(ids, idx)
     if not idx then return ids end
     local mine, want = {}, {}
     for _, id in ipairs(ids) do
@@ -1305,7 +1873,49 @@ local function wholeUnits(ids)
     return out
 end
 
+function unbuilt.close(id)
+    local obj = Store.find(id)
+    if not (obj and core_camera) or obj:getNodeCount() == 0 then return false end
+    local p, c = obj:getNodePosition(0), core_camera.getPosition()
+    return (vec3(p.x, p.y, p.z) - vec3(c.x, c.y, c.z)):length() <= unbuilt.near
+end
+
+function unbuilt.keep(ids)
+    if not (unbuilt.on and next(unbuilt.ids)) then return ids end
+    local out, seen = {}, {}
+    local function add(id)
+        if seen[id] then return end
+        seen[id]      = true
+        out[#out + 1] = id
+    end
+    for _, id in ipairs(ids) do add(id) end
+    for id, why in pairs(unbuilt.ids) do
+        local road = Store.find(id) and readRoad(id)
+        if not road or (why == "changed" and live.shownSig(road) == unbuilt.base[id]) then
+            unbuilt.ids[id] = nil
+        elseif not seen[id] and unbuilt.close(id) then
+            for _, w in ipairs(unbuilt.whole and unbuilt.whole(id) or {id}) do add(w) end
+        end
+    end
+    return out
+end
+
+function unbuilt.mark(paths, idx)
+    unbuilt.on  = true
+    local known = {}
+    for _, u in pairs(idx and idx.units or {}) do
+        for _, s in ipairs(u.src or {}) do known[s] = true end
+    end
+    for _, road in ipairs(paths) do
+        for _, sid in ipairs(road.srcIds or {road.id}) do
+            if not known[M.identOf(sid)] and (idx or (unbuilt.whole and unbuilt.whole(sid))) then unbuilt.ids[sid] = "new" end
+        end
+    end
+end
+
 local function renderSelection(idsIn, dirty)
+    local exact = C.bgIn("exact")
+    if not exact then C.bgDrop("exact") end
     if not dirty then beginSweep() end
     if not G.getStyleCfg() then loadStyles() end
     if not G.getStyleCfg() then
@@ -1315,30 +1925,52 @@ local function renderSelection(idsIn, dirty)
     end
 
     local ids = idsIn or selectedIds()
+    if not dirty and unbuilt.on then
+        for id, sig in pairs(rendered) do
+            if unbuilt.base[id] and unbuilt.base[id] ~= sig then unbuilt.ids[id] = unbuilt.ids[id] or "changed" end
+        end
+    end
+    ids = unbuilt.keep(ids)
+    if next(skel.ids) then
+        local seen = {}
+        for _, id in ipairs(ids) do seen[id] = true end
+        for id in pairs(skel.ids) do
+            if not Store.find(id) then skel.ids[id] = nil elseif not seen[id] then ids[#ids + 1] = id end
+        end
+    end
     if #ids == 0 then
         endSweep()
         lastStatus = "nothing selected"
         return lastStatus
     end
-    if not dirty then ids = wholeUnits(ids) end
+    local idx = mr.readIndex(editor.getLevelPath())
+    if not dirty then ids = wholeUnits(ids, idx) end
 
     local u = collectUnits(ids, function(roads)
         if dirty then
             for _, rd in ipairs(roads) do
                 if dirty[rd.id] or not rendered[rd.id] then
-                    rendered[rd.id]                      = roadSignature(rd)
+                    rendered[rd.id] = live.shownSig(rd)
+                    unbuilt.base[rd.id] = unbuilt.base[rd.id] or rendered[rd.id]
+                    if unbuilt.on and unbuilt.base[rd.id] ~= rendered[rd.id] then unbuilt.ids[rd.id] = unbuilt.ids[rd.id] or "changed" end
+                    renderNo = renderNo + 1
                     pendingSince[rd.id], pendingSig[rd.id] = nil, nil
                 end
             end
             return
         end
         rendered                 = {}
+        renderNo                 = renderNo + 1
         pendingSince, pendingSig = {}, {}
-        for _, rd in ipairs(roads) do rendered[rd.id] = roadSignature(rd) end
+        for _, rd in ipairs(roads) do
+            rendered[rd.id]     = live.shownSig(rd)
+            unbuilt.base[rd.id] = unbuilt.base[rd.id] or rendered[rd.id]
+        end
     end)
     local skipped, paths     = u.skipped, u.paths
     local meshRoads, islands = u.meshRoads, u.islands
-    local hairpins, unions   = u.hairpins, u.unions
+    unbuilt.mark(paths, idx)
+    local hairpins, unions = u.hairpins, u.unions
 
     local key = pathsKey(paths)
     if dirty and key ~= lastPaths then return renderSelection(ids) end
@@ -1365,11 +1997,28 @@ local function renderSelection(idsIn, dirty)
             built = built + 1
         elseif watch and not dirty and not watched(road) then
             later[#later + 1] = road
+        elseif dirty and not exact and road.jointLinks and road.source == "meshroad" and not road.building and #pathIds(road) == 1 then
+            local base = live.built[road.id]
+            if dirty[road.id] and not skel.has(road) and not (base and base.light and base.own == roadSignature(setmetatable({jointSig = false}, {__index = road}))) then
+                road.light = true
+                buildOne(road, nil, {})
+            end
+            live.need[road.id] = true
+            built              = built + 1
         else
             local ok, err = buildOne(road, overlapPlan, overlapCache)
-            if ok then built = built + 1
-            else skipped = skipped + 1
-                      if err then lastStatus = err end end
+            if ok then
+                built = built + 1
+            else
+                skipped = skipped + 1
+                if err then lastStatus = err end
+            end
+        end
+    end
+    if not exact then live.exact() end
+    if not dirty and tableSize(live.walks) > live.walkCap then
+        for id in pairs(live.walks) do
+            if not rendered[id] then live.walks[id] = nil end
         end
     end
     if #later > 0 then
@@ -1377,7 +2026,7 @@ local function renderSelection(idsIn, dirty)
     elseif queue.list then
         queue.paths = paths
     else
-        hideStatics(paths)
+        hideStatics(paths, idx)
         endSweep()
     end
 
@@ -1414,6 +2063,8 @@ local function renderSelection(idsIn, dirty)
     end
     return lastStatus
 end
+
+unbuilt.render = renderSelection
 
 local placeObjs = {}
 local placeData = nil
@@ -1460,15 +2111,18 @@ local function placeShow(ids, floor)
     if not G.getStyleCfg() then loadStyles() end
     local parts, order = {}, {}
     for _, road in ipairs(collectUnits(ids).paths) do
+        road.noFoot = true
         for _, sm in ipairs(buildUnit(road) or {}) do
-            if sm.material == Modules.darkMat then needMat(sm.material) end
-            local key = partOf(sm)
-            if not parts[key] then
+            if Modules.ownMat(sm.material) then needMat(sm.material) end
+            local key = (sm.kind ~= "collision" and not sm.spot) and partOf(sm) or nil
+            if key and not parts[key] then
                 parts[key]        = {}
                 order[#order + 1] = key
             end
-            local l   = parts[key]
-            l[#l + 1] = sm.module and {verts = sm.verts, normals = sm.normals, uvs = sm.uvs, uvs2 = sm.uvs2, faces = sm.faces, material = previewMat(sm)} or wallMat(sm)
+            if key then
+                local l   = parts[key]
+                l[#l + 1] = sm.module and {verts = sm.verts, normals = sm.normals, uvs = sm.uvs, uvs2 = sm.uvs2, faces = sm.faces, material = previewMat(sm)} or wallMat(sm)
+            end
         end
     end
     if #order == 0 then return false end
@@ -1493,8 +2147,8 @@ local function placeMove(x, y, z, yaw)
     placePose = {x = x, y = y, z = z, yaw = yaw}
     if #placeObjs == 0 then
         for _, key in ipairs(placeData.order) do
-            meshCtr   = meshCtr + 1
-            local o   = createObject('ProceduralMesh')
+            meshCtr = meshCtr + 1
+            local o = createObject('ProceduralMesh')
             o:setPosition(vec3(0, 0, 0))
             o.canSave = false
             o:registerObject(placeName .. tostring(meshCtr) .. "_" .. key)
@@ -1617,10 +2271,109 @@ local function buildQueued()
         if os.clock() - t0 > stepBudget then break end
     end
     if #q == 0 then
-        hideStatics(queue.paths)
+        hideStatics(queue.paths, mr.readIndex(editor.getLevelPath()))
         queue = {}
         endSweep()
     end
+end
+
+local function quickKey(was)
+    local h, strs, same = 0.0, {}, was ~= nil
+    for id in pairs(rendered) do
+        if not watch or watch[id] then
+            local obj = Store.find(id)
+            if not obj then return nil end
+            local n    = obj:getNodeCount()
+            local deep = obj:getClassName() == "MeshRoad"
+            h          = h + id * 0.37 + n * 7919.0
+            for i = 0, n - 1 do
+                local p = obj:getNodePosition(i)
+                h       = h + (p.x * 1.1 + p.y * 1.3 + p.z * 1.7) * (i + 1) + obj:getNodeWidth(i) * 2.3
+                if deep then h = h + obj:getNodeDepth(i) * 3.1 end
+            end
+            local list, old = {}, was and was[id]
+            for k, f in ipairs(gateFields) do
+                list[k] = dynValue(obj, axisField(f)) or ""
+                if not old or old[k] ~= list[k] then same = false end
+            end
+            strs[id] = list
+        end
+    end
+    return h, strs, same
+end
+
+function live.alone(id)
+    local gs = groupsOf[id]
+    if not gs or next(gs) == nil then return false end
+    for _, g in pairs(gs) do
+        local src = previewSrc[g.name]
+        if not (src and #src == 1 and src[1] == id) then return false end
+    end
+    return true
+end
+
+function live.rigid(id, cur)
+    local base = live.built[id]
+    local a, b = base and base.points, cur.points
+    if not a or #a ~= #b or #a < 2 then return nil end
+    local k, far = 1, 0.0
+    for i = 2, #a do
+        local d = C.flat(a[i] - a[1]):length()
+        if d > far then k, far = i, d end
+    end
+    if far < 0.01 then return nil end
+    local da, db = a[k] - a[1], b[k] - b[1]
+    local yaw    = math.atan2(db.y, db.x) - math.atan2(da.y, da.x)
+    local c, s   = math.cos(yaw), math.sin(yaw)
+    local function turn(v) return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z) end
+    local t = b[1] - turn(a[1])
+    for i = 1, #a do
+        if (turn(a[i]) + t - b[i]):length() > 1e-3 then return nil end
+        local ua, ub = base.ups[i], cur.ups and cur.ups[i]
+        if ua and ub and (turn(ua) - ub):length() > 1e-3 then return nil end
+    end
+    if roadSignature(setmetatable({points = a, ups = cur.ups and base.ups}, {__index = cur})) ~= base.sig then return nil end
+    return mr.matrixOf(t, vec3(-s, c, 0))
+end
+
+function live.exact()
+    for id in pairs(live.need) do
+        if not rendered[id] or skel.ids[id] then live.need[id] = nil end
+    end
+    if next(live.need) == nil or C.bgBusy("exact") or ui_imgui.IsMouseDown(0) then return end
+    C.bgAdd("exact", function()
+        local dirty = {}
+        for id in pairs(live.need) do dirty[id] = true end
+        renderSelection(follow and follow() or tableKeys(rendered), dirty)
+        for id in pairs(dirty) do live.need[id] = nil end
+    end)
+end
+
+function live.drag(moving)
+    C.bgDrop("exact")
+    local t0 = os.clock()
+    if t0 < live.nextAt then return end
+    local n = 0
+    for _, id in ipairs(tableKeysSorted(moving)) do
+        local mtx  = live.rigid(id, moving[id])
+        local base = live.built[id]
+        if mtx then
+            for _, g in pairs(groupsOf[id]) do
+                previewMeshes[g.name]:setTransform(mtx)
+                live.moved[g.name] = true
+            end
+        elseif n < live.most and not (base and base.own == roadSignature(setmetatable({jointSig = false}, {__index = moving[id]}))) then
+            for _, road in ipairs(collectUnits({id}).paths) do
+                if road.id == id and #pathIds(road) == 1 then
+                    road.light = true
+                    buildOne(road, nil, {})
+                    n = n + 1
+                end
+            end
+        end
+    end
+    local dt    = os.clock() - t0
+    live.nextAt = (dt > live.budget) and os.clock() + dt * live.slow or -math.huge
 end
 
 local function refreshLive()
@@ -1628,6 +2381,7 @@ local function refreshLive()
     flushRetired(false)
     placeFlush(false)
     buildQueued()
+    live.exact()
     if not liveEnabled then return end
     if follow then
         local ids = follow()
@@ -1636,8 +2390,13 @@ local function refreshLive()
             return
         end
     end
+    local held = ui_imgui.IsMouseDown(0)
+    if live.held and not held then hurry = true end
+    live.held  = held
     local tick = os.clock()
-    if tick - polledAt < pollEvery then return end
+    if tick - polledAt < live.poll and not hurry and not held then return end
+    local soon  = hurry
+    hurry       = false
     local since = (polledAt > -math.huge) and polledAt or tick
     polledAt    = tick
     if next(rendered) == nil then return end
@@ -1649,27 +2408,38 @@ local function refreshLive()
         return
     end
 
+    local quick, strs, same = quickKey(liveGate.strs)
+    if quick and same and next(pendingSig) == nil and liveGate.quick == quick and liveGate.world == C.world() and liveGate.seq == Store.changes() and liveGate.trying == trying and liveGate.watch == watch
+       and liveGate.frame == renderNo then
+        return
+    end
+    liveGate = {quick = quick, strs = strs, world = C.world(), seq = Store.changes(), trying = trying, watch = watch, frame = renderNo}
+
     local now         = os.clock()
     local dirty, gone = false, false
     local changed     = {}
+    local moving      = {}
     for id, sig in pairs(rendered) do
         if not watch or watch[id] then
             local road = readRoad(id)
             if not road then
                 gone = true
             else
-                local cur = roadSignature(road)
+                local cur = live.shownSig(road)
                 if cur ~= sig then
+                    local own = held and road.source == "meshroad" and not road.building and live.alone(id)
                     if pendingSig[id] ~= cur then
-                        pendingSig[id]   = cur
+                        if own then moving[id] = road end
                         pendingSince[id] = since
+                        pendingSig[id]   = cur
                     end
-                    if now - pendingSince[id] >= liveDelay then
+                    if not own and (soon or now - pendingSince[id] >= live.delay) then
                         dirty       = true
                         changed[id] = true
                     end
                 else
                     pendingSince[id], pendingSig[id] = nil, nil
+                    for _, g in pairs(groupsOf[id] or {}) do live.home(g.name) end
                 end
             end
         end
@@ -1683,6 +2453,8 @@ local function refreshLive()
             ids = tableKeys(rendered)
         end
         renderSelection(ids, changed)
+    elseif next(moving) then
+        live.drag(moving)
     end
 end
 
@@ -1745,7 +2517,14 @@ local function convertSelection()
 end
 
 local function beforeSave()
-    saveHidden = {}
+    saveHidden, skel.saved = {}, {}
+    for id in pairs(skel.ids) do
+        local o = Store.find(id)
+        if o and skel.ids[id].was and o.hidden ~= true then
+            o.hidden = true
+            skel.saved[#skel.saved + 1] = id
+        end
+    end
     for id, rec in pairs(hiddenRoads) do
         saveHidden[#saveHidden + 1] = id
         unhide(id, rec)
@@ -1757,6 +2536,11 @@ end
 
 local function afterSave()
     for _, id in ipairs(saveHidden or {}) do hideRoadOnce(id) end
+    for _, id in ipairs(skel.saved or {}) do
+        local o = Store.find(id)
+        if o then o.hidden = false end
+    end
+    skel.saved = nil
     saveHidden = nil
 end
 
@@ -1766,6 +2550,10 @@ end
 
 local function onEditorAfterOpenLevel()
     stopFollow()
+    live.gone, live.kept, live.walks, live.autoMemo = {}, {}, {}, {}
+    M.packLoaded                                    = {}
+    skel.ids                                        = {}
+    unbuilt.ids, unbuilt.base, unbuilt.on           = {}, {}, false
     clearPreview()
     sweepOrphans()
     loadStyles()
@@ -1773,6 +2561,8 @@ end
 
 local function onClientEndMission()
     stopFollow()
+    skel.ids                              = {}
+    unbuilt.ids, unbuilt.base, unbuilt.on = {}, {}, false
     clearPreview()
     sweepOrphans()
 end
@@ -1781,11 +2571,13 @@ end
 -- PUBLIC API
 -- =============================================================================
 
-M.renderSelection  = function(ids)
+M.renderSelection = function(ids)
     stopFollow()
     return renderSelection(ids)
 end
-M.renderGroup      = function(fn, core)
+M.builtAll = function() unbuilt.ids, unbuilt.base, unbuilt.on = {}, {}, false end
+M.unbuiltIds = function() return tableKeys(unbuilt.ids) end
+M.renderGroup = function(fn, core)
     follow, watch = fn, nil
     if core then
         watch = {}
@@ -1793,54 +2585,135 @@ M.renderGroup      = function(fn, core)
     end
     return renderFollowed()
 end
-M.busy             = function() return queue.list ~= nil end
-M.collectUnits     = collectUnits
-M.selectedIds      = selectedIds
-M.identOf          = function(id)
+M.busy = function() return queue.list ~= nil end
+M.collectUnits = collectUnits
+M.readRoad     = readRoad
+M.selectedIds  = selectedIds
+M.identOf = function(id)
     local obj = Store.find(id)
     return obj and identOf(obj)
 end
-M.chainOf      = chainOf
-M.setStack     = function(fn) stackOf = fn end
-M.buildUnit    = buildUnit
-M.keptUnit     = keptUnit
-M.autoDrops    = autoDrops
-M.buildError   = buildError
-M.pickSources  = pickSources
-M.tryFields    = tryFields
-M.meshesOf     = meshesOf
-M.tryEnd       = tryEnd
-M.rerender     = rerender
+M.chainOf = chainOf
+M.setStack = function(fn) stackOf = fn end
+
+M.setWhole = function(fn) unbuilt.whole = fn end
+M.buildUnit = buildUnit
+M.shownSig = function(id) return rendered[id] end
+M.liveSig     = live.shownSig
+M.keptUnit    = keptUnit
+M.autoDrops   = autoDrops
+M.autoSig     = live.autoSig
+M.autoFresh   = live.autoFresh
+M.crossList   = crossings
+M.autoReach   = math.max(crossReach, parkRule.pad)
+M.buildError  = buildError
+M.pickSources = pickSources
+M.tryFields   = tryFields
+M.meshesOf    = meshesOf
+M.tryEnd      = tryEnd
+M.rerender    = rerender
 M.isTrying     = function() return next(trying) ~= nil end
-M.clearPreview = function(keepMesh)
+M.settle       = function() C.bgFinish("exact") end
+M.clearPreview = function(keepMesh, all)
     stopFollow()
+    C.bgDrop("exact")
+    live.need    = {}
+    unbuilt.hold = all
     clearPreview(keepMesh)
+    unbuilt.hold = nil
 end
-M.meshList         = meshList
-M.isLiveMesh       = function(name) return previewMeshes[name] ~= nil end
+M.meshList = meshList
+M.landKind = function(name)
+    if name:startswith(placeName) then return "buildings" end
+    if not name:startswith(meshPrefix) then return nil end
+    if name:startswith(meshPrefix .. "rest_") then return "sidewalks" end
+    local obj = previewMeshes[name] and Store.find((previewSrc[name] or {})[1])
+    if not obj or dynValue(obj, axisField("building")) then return "buildings" end
+    return obj:getClassName() == "DecalRoad" and "sidewalks" or "meshes"
+end
+M.skelAdd = function(ids)
+    for _, id in ipairs(ids) do
+        local o   = Store.find(id)
+        local rec = hiddenRoads[id] or (sweep and sweep.hidden[id])
+        if o and not skel.ids[id] then
+            local was = o.hidden == true
+            if rec then was = rec.was end
+            skel.ids[id] = {was = was}
+        end
+        hiddenRoads[id] = nil
+        if sweep then sweep.hidden[id] = nil end
+        if o then o.hidden = false end
+    end
+end
+M.skelClear = function(only)
+    local old = skel.ids
+    skel.ids  = {}
+    if only then
+        for id, r in pairs(old) do skel.ids[id] = r end
+        old = {}
+        for _, id in ipairs(only) do
+            old[id], skel.ids[id] = skel.ids[id], nil
+        end
+    end
+    for id, r in pairs(old) do
+        local o = Store.find(id)
+        if o then o.hidden = r.was end
+    end
+end
+M.skelIds = function() return tableKeys(skel.ids) end
+M.isSkel = function(id) return skel.ids[id] ~= nil end
+M.isRendered = function(id) return rendered[id] ~= nil end
+M.known = function(id)
+    if rendered[id] or unbuilt.base[id] then return true end
+    local idx = mr.readIndex(editor.getLevelPath())
+    local key = idx and M.identOf(id)
+    for _, u in pairs(key and idx.units or {}) do
+        for _, s in ipairs(u.src or {}) do
+            if s == key then return true end
+        end
+    end
+    return false
+end
+M.isLiveMesh = function(name) return previewMeshes[name] ~= nil end
+M.objectAdded = function(id)
+    local rec = live.gone[id]
+    live.gone[id] = nil
+    local o = scenetree.findObjectById(id)
+    if not o then return end
+    if (o:getName() or ""):find(meshPrefix, 1, true) and not previewMeshes[o:getName()] then
+        o:delete()
+        C.collide()
+        return
+    end
+    if rec and not hiddenRoads[id] and not skel.ids[id] and (o.hidden == true) == rec.set then o.hidden = rec.was end
+end
 M.pruneGone        = pruneGone
 M.convertSelection = convertSelection
 M.loadStyles       = loadStyles
 M.refreshLive      = refreshLive
+M.soon             = function() hurry = true end
 M.isLive           = function() return liveEnabled end
-M.placeShow        = placeShow
-M.placeMove        = placeMove
-M.placeHide        = placeHide
-M.placeClear       = placeClear
-M.placeShown       = function() return placeData ~= nil end
-M.placeForget      = placeClear
-M.placeHit         = placeHit
-M.setLive          = function(v)
+M.placeShow  = placeShow
+M.placeMove  = placeMove
+M.placeHide  = placeHide
+M.placeClear = placeClear
+M.placeShown = function() return placeData ~= nil end
+M.placeForget = placeClear
+M.placeHit    = placeHit
+M.setLive = function(v)
     liveEnabled = v and true or false
     if not liveEnabled then pendingSince, pendingSig = {}, {} end
 end
-M.renderedCount    = function()
+M.renderedCount = function()
     return tableSize(rendered)
 end
 M.liveMaxRoads   = function() return liveMaxRoads end
 M.fieldChanged   = onEditorInspectorFieldChanged
 M.afterOpenLevel = onEditorAfterOpenLevel
 M.needMat        = needMat
+M.packCopy       = packCopy
+M.axisField      = axisField
+M.plainMat       = plainMat
 M.keptWalls      = keptWalls
 M.endMission     = onClientEndMission
 M.beforeSave     = beforeSave

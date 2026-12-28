@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - pitched roofs over a building floor
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -8,16 +8,27 @@ local M = {}
 
 local Window = require("editor/mage/core/Window")
 local C      = require("editor/mage/core/Common")
+local Hip    = require("editor/mage/core/Hip")
 
 -- =============================================================================
 -- CONSTANTS
 -- =============================================================================
 
-local eps   = 1e-4
-local step  = 1e-3
-local gut   = {w = 0.12, h = 0.09}
-local up    = vec3(0, 0, 1)
-local down  = vec3(0, 0, -1)
+local eps      = 1e-4
+local edgeTol  = 1e-5
+local lineTol  = 1e-3
+local step     = 1e-3
+local gut      = {w = 0.12, h = 0.09}
+local sideCos  = 0.7
+local inLine   = math.cos(math.rad(15.0))
+local covered  = 0.995
+local stepTol  = 0.002
+local stepMin  = 0.02
+local eaveMost = 2.0
+local snapLen  = 1e-4
+local up       = vec3(0, 0, 1)
+local down     = vec3(0, 0, -1)
+local mansard  = {pitch = 70.0, height = 2.4, share = 0.6, over = 0.1}
 
 -- =============================================================================
 -- FRAMES
@@ -65,13 +76,13 @@ end
 
 local function spec(m, L, grow, cut)
     local depth = Window.modValue(m, "depth")
-    local hip   = m.shape == "hip"
+    local hip   = m.shape == "hip" or m.shape == "mansard"
     local sp    = {wa = -grow, wb = L + grow, oa = Window.modValue(m, "over"), hipA = hip, hipB = hip,
                    prof = (m.shape == "shed") and (m.high == "right" and "shedR" or "shedL") or "gable", depth = depth}
-    sp.over        = sp.oa
-    sp.oa          = m.gable or sp.oa
-    sp.ob          = sp.oa
-    sp.ridge       = (m.shape ~= "shed") and Window.modValue(m, "ridge") or 0.0
+    sp.over  = sp.oa
+    sp.oa    = m.gable or sp.oa
+    sp.ob    = sp.oa
+    sp.ridge = (m.shape ~= "shed") and Window.modValue(m, "ridge") or 0.0
     if m.part == "start" then
         sp.wb, sp.ob, sp.hipB, sp.innerB = math.min(depth, L), 0.0, false, true
     elseif m.part == "end" then
@@ -411,10 +422,887 @@ local function under(m, stations, ctx)
 end
 
 -- =============================================================================
+-- OUTLINE
+-- =============================================================================
+
+local function crossing(pts, a, d, len)
+    local hits, side, inner = {}, {}, false
+    for i, p in ipairs(pts) do
+        side[i] = (p.x - a.x) * -d.y + (p.y - a.y) * d.x
+        inner   = inner or side[i] > lineTol
+        if math.abs(side[i]) < lineTol then hits[#hits + 1] = {u = (p.x - a.x) * d.x + (p.y - a.y) * d.y, z = p.z} end
+    end
+    if not inner then return nil end
+    for i = 1, #pts do
+        local j      = i % #pts + 1
+        local sp, sq = side[i], side[j]
+        if (sp > lineTol and sq < -lineTol) or (sp < -lineTol and sq > lineTol) then
+            local p, q = pts[i], pts[j]
+            local x    = p + (q - p) * (sp / (sp - sq))
+            hits[#hits + 1] = {u = (x.x - a.x) * d.x + (x.y - a.y) * d.y, z = x.z}
+        end
+    end
+    if #hits < 2 then return nil end
+    local h0, h1 = hits[1], hits[1]
+    for _, h in ipairs(hits) do
+        if h.u < h0.u then h0 = h end
+        if h.u > h1.u then h1 = h end
+    end
+    local u0, u1 = math.max(0.0, h0.u), math.min(len, h1.u)
+    if u1 - u0 < eps then return nil end
+    local function zAt(u) return h0.z + (h1.z - h0.z) * (u - h0.u) / math.max(1e-9, h1.u - h0.u) end
+    return u0, zAt(u0), u1, zAt(u1)
+end
+
+local function eavePoly(wall, over, cuts, noOver, own)
+    local n = #wall
+    local d = {}
+    for i = 1, n do d[i] = (noOver and noOver[i]) and 0.0 or (own and own[i]) or over end
+    local out = {}
+    for i = 1, n do
+        local h       = (i - 2) % n + 1
+        local a, p, b = wall[h], wall[i], wall[i % n + 1]
+        local u, v    = C.horiz(p - a), C.horiz(b - p)
+        local nu, nv  = vec3(u.y, -u.x, 0), vec3(v.y, -v.x, 0)
+        local pa, pb  = p + nu * d[h], p + nv * d[i]
+        local den     = u.x * v.y - u.y * v.x
+        if math.abs(den) < 1e-9 then
+            out[i] = pb
+        else
+            local t    = ((pb.x - pa.x) * v.y - (pb.y - pa.y) * v.x) / den
+            local q    = pa + u * t
+            local off  = C.horiz(q - p)
+            local far  = C.flat(q - p):length()
+            local most = eaveMost * math.max(d[h], d[i])
+            out[i]     = (far > most and most > 0.0) and (p + off * most) or q
+        end
+    end
+    return out
+end
+
+local function half(pts, ax, ay, c, tag)
+    local out, n = {}, #pts
+    for i = 1, n do
+        local p, q   = pts[i], pts[i % n + 1]
+        local dp, dq = p[1] * ax + p[2] * ay - c, q[1] * ax + q[2] * ay - c
+        if dp >= 0 then out[#out + 1] = (tag and dp < 1e-7) and {p[1], p[2], p[3], tag} or p end
+        if (dp >= 0) ~= (dq >= 0) then
+            local t       = dp / (dp - dq)
+            out[#out + 1] = {p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t, p[3] + (q[3] - p[3]) * t, tag}
+        end
+    end
+    return out
+end
+
+local function area2(pts)
+    local a = 0.0
+    for i = 1, #pts do
+        local p, q = pts[i], pts[i % #pts + 1]
+        a          = a + p[1] * q[2] - q[1] * p[2]
+    end
+    return math.abs(a) / 2.0
+end
+
+local function clipFaces(fs, wall, eaves, cuts)
+    local n = #wall
+    for i = 1, n do
+        local A, B   = wall[i], wall[i % n + 1]
+        local dx, dy = B.x - A.x, B.y - A.y
+        local len    = math.sqrt(dx * dx + dy * dy)
+        if cuts and cuts[i] and len > 1e-6 then
+            dx, dy       = dx / len, dy / len
+            local nx, ny = dy, -dx
+            local ex, ey = (eaves[i].x + eaves[i % n + 1].x) / 2.0 - (A.x + B.x) / 2.0, (eaves[i].y + eaves[i % n + 1].y) / 2.0 - (A.y + B.y) / 2.0
+            if ex * nx + ey * ny < 0 then nx, ny = -nx, -ny end
+            local w0 = A.x * nx + A.y * ny
+            for _, c in ipairs(cuts[i].list) do
+                local a, b = c.p0.x * dx + c.p0.y * dy, c.p1.x * dx + c.p1.y * dy
+                if a > b then a, b = b, a end
+                if b - a < 1e-6 then goto next end
+                local out = {}
+                for _, f in ipairs(fs) do
+                    local mid    = half(half(f.pts, dx, dy, a), -dx, -dy, -b)
+                    local pieces = {half(f.pts, -dx, -dy, -a), half(f.pts, dx, dy, b), half(mid, -nx, -ny, -w0, {nx, ny})}
+                    for _, q in ipairs(pieces) do
+                        if #q >= 3 and area2(q) > 1e-6 then out[#out + 1] = {edge = f.edge, pts = q} end
+                    end
+                end
+                fs = out
+                ::next::
+            end
+        end
+    end
+    return fs
+end
+
+local function profileOf(m, fs, E, tn, co)
+    if m.shape ~= "mansard" then return nil end
+    local most = 0.0
+    for _, f in ipairs(fs) do
+        if E[f.edge].w > 0 then
+            for _, q in ipairs(f.pts) do most = math.max(most, q[3]) end
+        end
+    end
+    local a  = math.rad(mansard.pitch)
+    local ts = math.tan(a)
+    local tb = math.min(mansard.height / ts, most * mansard.share)
+    return {tb = tb, ts = ts, cs = math.cos(a), hb = tb * ts, tn = tn, co = co}
+end
+
+local function zOf(pf, t, tn)
+    if not pf then return t * tn end
+    if t <= pf.tb then return t * pf.ts end
+    return pf.hb + (t - pf.tb) * pf.tn
+end
+
+local function slopeOf(pf, t, co)
+    if not pf then return t / co end
+    if t <= pf.tb then return t / pf.cs end
+    return pf.tb / pf.cs + (t - pf.tb) / pf.co
+end
+
+local function shapeOf(m, wall, gables, top, cuts, noOver, sides, over, tn, co)
+    local n                      = #wall
+    local sloped                 = m.shape ~= "mansard" and m.shape ~= "flat"
+    local r                      = sloped and sides and m.ridge or 0.0
+    local k                      = (1.0 + r) / (1.0 - r)
+    local ga                     = sloped and sides and m.gable or nil
+    local real, slow, most, even = {}, {}, 0.0, true
+    for i = 1, n do
+        local side = sides and sides[i]
+        local flat = gables and gables[i]
+        local ends = side == "start" or side == "end" or (flat and side ~= "left" and side ~= "right")
+        real[i]    = (noOver and noOver[i]) and 0.0 or (ends and ga) or over
+        slow[i]    = (r ~= 0.0 and side == "left") and k or 1.0
+        if not flat and not (noOver and noOver[i]) then most, even = math.max(most, real[i] * slow[i]), false end
+    end
+    if even then most = over end
+    even = true
+    for i = 1, n do
+        if not (gables and gables[i]) and not (noOver and noOver[i]) and math.abs(real[i] * slow[i] - most) > 1e-9 then even = false end
+    end
+    local eaves = eavePoly(wall, over, cuts, noOver, real)
+    if even then
+        local fs, E = Hip.faces(eaves, gables)
+        fs          = clipFaces(fs, wall, eaves, cuts)
+        local pf    = profileOf(m, fs, E, tn, co)
+        return fs, E, eaves, pf, top - zOf(pf, most, tn), nil
+    end
+    local off, speed, low = {}, {}, {}
+    for i = 1, n do
+        local flat = gables and gables[i]
+        off[i]     = (flat or (noOver and noOver[i])) and real[i] or most / slow[i]
+        speed[i]   = 1.0 / slow[i]
+        low[i]     = top - real[i] * slow[i] * tn
+    end
+    local fs, E = Hip.faces(eavePoly(wall, over, cuts, nil, off), gables, speed)
+    for _, f in ipairs(fs) do
+        for _, j in ipairs({f.edge, (f.edge - 2) % n + 1, f.edge % n + 1}) do
+            local e = E[j]
+            if #f.pts >= 3 and off[j] - real[j] > 1e-9 then
+                local c = eaves[j].x * e.nx + eaves[j].y * e.ny
+                f.pts   = half(f.pts, e.nx, e.ny, c)
+                f.rim   = f.rim or {}
+                f.rim[#f.rim + 1] = {e.nx, e.ny, c}
+            end
+        end
+    end
+    local kept = {}
+    for _, f in ipairs(fs) do
+        if #f.pts >= 3 and area2(f.pts) > 1e-6 then kept[#kept + 1] = f end
+    end
+    for i = 1, n do E[i].back = off[i] - real[i] end
+    return clipFaces(kept, wall, eaves, cuts), E, eaves, nil, top - most * tn, low
+end
+
+local function rimOf(rim, q, p)
+    for _, r in ipairs(rim) do
+        if math.abs(q[1] * r[1] + q[2] * r[2] - r[3]) < 1e-6 and math.abs(p[1] * r[1] + p[2] * r[2] - r[3]) < 1e-6 then return vec3(-r[1], -r[2], 0) end
+    end
+    return nil
+end
+
+local function ridges(fs, E)
+    local met, out = {}, {}
+    local function key(q) return string.format("%.3f,%.3f", q[1], q[2]) end
+    for _, f in ipairs(fs) do
+        if E[f.edge].w > 0 then
+            for i, q in ipairs(f.pts) do
+                local p    = f.pts[i % #f.pts + 1]
+                local a, b = key(q), key(p)
+                local g    = met[b .. ";" .. a]
+                if g and g.edge ~= f.edge and a ~= b then
+                    local e, o   = E[f.edge], E[g.edge]
+                    local dx, dy = p[1] - q[1], p[2] - q[2]
+                    local l      = math.sqrt(dx * dx + dy * dy)
+                    local cx, cy = 0.0, 0.0
+                    for _, c in ipairs(f.pts) do cx, cy = cx + c[1] / #f.pts, cy + c[2] / #f.pts end
+                    local mx, my = (q[1] + p[1]) / 2.0, (q[2] + p[2]) / 2.0
+                    local side   = ((cx - mx) * -dy + (cy - my) * dx >= 0) and 0.01 or -0.01
+                    local x, y   = mx - dy / l * side, my + dx / l * side
+                    local mine   = ((x - e.px) * e.nx + (y - e.py) * e.ny) / e.w
+                    local other  = ((x - o.px) * o.nx + (y - o.py) * o.ny) / o.w
+                    if mine < other then out[#out + 1] = (q[3] <= p[3]) and {q, p} or {p, q} end
+                end
+                met[a .. ";" .. b] = f
+            end
+        end
+    end
+    return out
+end
+
+local function clipT(pts, tb, keepLow)
+    local out = {}
+    local n   = #pts
+    for i = 1, n do
+        local a, b = pts[i], pts[i % n + 1]
+        local ina  = keepLow and a[3] <= tb or (not keepLow and a[3] >= tb)
+        local inb  = keepLow and b[3] <= tb or (not keepLow and b[3] >= tb)
+        if ina then out[#out + 1] = a end
+        if ina ~= inb then
+            local u       = (tb - a[3]) / (b[3] - a[3])
+            out[#out + 1] = {a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, tb, (a[4] and a[4] == b[4]) and a[4] or nil}
+        end
+    end
+    return #out >= 3 and out or nil
+end
+
+local function piecesOf(fs, E, pf)
+    local out = {}
+    for _, f in ipairs(fs) do
+        if E[f.edge].w > 0 then
+            if pf then
+                for _, low in ipairs({true, false}) do
+                    local pts = clipT(f.pts, pf.tb, low)
+                    if pts then out[#out + 1] = {edge = f.edge, pts = pts} end
+                end
+            else
+                out[#out + 1] = f
+            end
+        end
+    end
+    return out
+end
+
+local function aligned(pts, gables)
+    local n, out = #pts, {}
+    for i = 1, n do out[i] = gables and gables[i] or nil end
+    for i = 1, n do
+        local d = C.flat(pts[i % n + 1] - pts[i])
+        local l = d:length()
+        for _, j in ipairs({(i - 2) % n + 1, i % n + 1}) do
+            local f = C.flat(pts[j % n + 1] - pts[j])
+            local k = f:length()
+            if not out[i] ~= not (gables and gables[j]) and k > l and l > 1e-9 and d:dot(f) / (l * k) > inLine then out[i] = gables[j] or nil end
+        end
+    end
+    return out
+end
+
+local function insideOf(wall, p, d, len)
+    local at, out = {0.0, len}, {}
+    for i = 1, #wall do
+        local a, b = wall[i], wall[i % #wall + 1]
+        local sa   = (a.x - p.x) * -d.y + (a.y - p.y) * d.x
+        local sb   = (b.x - p.x) * -d.y + (b.y - p.y) * d.x
+        if (sa > 0) ~= (sb > 0) then
+            local q = a + (b - a) * (sa / (sa - sb))
+            local u = (q.x - p.x) * d.x + (q.y - p.y) * d.y
+            if u > eps and u < len - eps then at[#at + 1] = u end
+        end
+    end
+    table.sort(at)
+    for i = 1, #at - 1 do
+        if at[i + 1] - at[i] > eps and C.inPoly(wall, p + d * ((at[i] + at[i + 1]) / 2.0)) then out[#out + 1] = {at[i], at[i + 1]} end
+    end
+    return out
+end
+
+local function steps(roofs, wall, thick, put)
+    local met = {}
+    local function shared(p, q, a, b, ka, kb)
+        local x, y = q.x - p.x, q.y - p.y
+        local len  = math.sqrt(x * x + y * y)
+        if len < eps then return end
+        local d = {x = x / len, y = y / len}
+        if math.abs((a.x - p.x) * -d.y + (a.y - p.y) * d.x) > stepTol or math.abs((b.x - p.x) * -d.y + (b.y - p.y) * d.x) > stepTol then return end
+        local ua, ub = (a.x - p.x) * d.x + (a.y - p.y) * d.y, (b.x - p.x) * d.x + (b.y - p.y) * d.y
+        local u0, u1 = math.max(0.0, ub), math.min(len, ua)
+        if u1 - u0 < stepTol then return end
+        met[ka] = met[ka] or {}
+        met[kb] = met[kb] or {}
+        table.insert(met[ka], {u0, u1})
+        table.insert(met[kb], {ua - u1, ua - u0})
+        local function gap(u) return p.z + (q.z - p.z) * u / len - (a.z + (b.z - a.z) * (u - ua) / (ub - ua)) end
+        local g0, g1 = gap(u0), gap(u1)
+        local parts  = {{u0, u1}}
+        if g0 * g1 < 0 then
+            local um = u0 + (u1 - u0) * g0 / (g0 - g1)
+            parts    = {{u0, um}, {um, u1}}
+        end
+        for _, w in ipairs(parts) do
+            local h0, h1 = gap(w[1]), gap(w[2])
+            if math.max(math.abs(h0), math.abs(h1)) > stepMin then
+                local out = (h0 + h1 > 0) and 1.0 or -1.0
+                local function at(u)
+                    local z = p.z + (q.z - p.z) * u / len
+                    return vec3(p.x + d.x * u, p.y + d.y * u, 0), math.max(z, z - gap(u)), math.min(z, z - gap(u))
+                end
+                put(at, w[1], w[2], vec3(d.y * out, -d.x * out, 0), insideOf(wall, p, vec3(d.x, d.y, 0), len))
+            end
+        end
+    end
+    local box = {}
+    for i, A in ipairs(roofs) do
+        local b = {math.huge, math.huge, -math.huge, -math.huge}
+        for _, p in ipairs(A) do b[1], b[2], b[3], b[4] = math.min(b[1], p.x), math.min(b[2], p.y), math.max(b[3], p.x), math.max(b[4], p.y) end
+        box[i] = b
+    end
+    for i = 1, #roofs do
+        for j = i + 1, #roofs do
+            local A, B = roofs[i], roofs[j]
+            local a, b = box[i], box[j]
+            local near = a[1] <= b[3] + stepTol and b[1] <= a[3] + stepTol and a[2] <= b[4] + stepTol and b[2] <= a[4] + stepTol
+            for k = 1, near and #A or 0 do
+                for l = 1, #B do shared(A[k], A[k % #A + 1], B[l], B[l % #B + 1], i * 1000 + k, j * 1000 + l) end
+            end
+        end
+    end
+    for i, A in ipairs(roofs) do
+        for k = 1, #A do
+            local p, q = A[k], A[k % #A + 1]
+            local d    = C.flat(q - p)
+            local len  = d:length()
+            local list = met[i * 1000 + k]
+            if A.side[k] and not list then
+                A.side[k]()
+            elseif A.side[k] and len > stepTol then
+                d = d * (1.0 / len)
+                table.sort(list, function(a, b) return a[1] < b[1] end)
+                local from = 0.0
+                local function at(u)
+                    local z = p.z + (q.z - p.z) * u / len
+                    return vec3(p.x + d.x * u, p.y + d.y * u, 0), z, z - thick
+                end
+                for _, w in ipairs(list) do
+                    if w[1] - from > stepTol then put(at, from, w[1], vec3(d.y, -d.x, 0)) end
+                    from = math.max(from, w[2])
+                end
+                if len - from > stepTol then put(at, from, len, vec3(d.y, -d.x, 0)) end
+            end
+        end
+    end
+end
+
+local function outline(m, wall, gables, top, ctx, cuts, noOver, sides)
+    gables     = aligned(wall, gables)
+    local over = Window.modValue(m, "over")
+    if m.shape == "mansard" then over = math.min(over, mansard.over) end
+    local thick                        = Window.modValue(m, "thick")
+    local pitch                        = math.rad(Window.modValue(m, "pitch"))
+    local tn, co                       = math.tan(pitch), math.cos(pitch)
+    local slab                         = vec3(0, 0, thick)
+    local sm, su, sv                   = ctx.roofSm()
+    local tex                          = Window.modValue(m, "tex")
+    su, sv                             = su * tex, sv * tex
+    local fs, E, eaves, pf, base, ends = shapeOf(m, wall, gables, top, cuts, noOver, sides, over, tn, co)
+    local function uv(a, b) if m.turn then return {b, a} end return {a, b} end
+    local function lower(u) if m.turn then return {u[1] - thick / sv, u[2]} end return {u[1], u[2] - thick / sv} end
+    local roofs = {}
+    for _, f in ipairs(piecesOf(fs, E, pf)) do
+        local e = E[f.edge]
+        do
+            local vs, low, us = {}, {}, {}
+            for i, q in ipairs(f.pts) do
+                vs[i]  = vec3(q[1], q[2], base + zOf(pf, q[3], tn))
+                low[i] = vs[i] - slab
+                us[i]  = uv(((q[1] - e.px) * e.dx + (q[2] - e.py) * e.dy) / su + 0.5, slopeOf(pf, ends and (q[3] * e.w - e.back) or q[3], co) / sv + 0.5)
+            end
+            ctx.emit(sm, vs, us, up)
+            ctx.emit(sm, low, us, down)
+            roofs[#roofs + 1] = vs
+            vs.side           = {}
+            for i, q in ipairs(f.pts) do
+                local j        = i % #f.pts + 1
+                local p        = f.pts[j]
+                local n, along = nil, nil
+                if q[3] < eps and p[3] < eps then
+                    n = vec3(-e.nx, -e.ny, 0)
+                elseif q[4] and q[4] == p[4] then
+                    n = vec3(q[4][1], q[4][2], 0)
+                elseif f.rim and rimOf(f.rim, q, p) then
+                    n = rimOf(f.rim, q, p)
+                else
+                    for g in pairs(gables or {}) do
+                        local ge = E[g]
+                        if math.abs((q[1] - ge.px) * ge.nx + (q[2] - ge.py) * ge.ny) < edgeTol and math.abs((p[1] - ge.px) * ge.nx + (p[2] - ge.py) * ge.ny) < edgeTol then
+                            along = vec3(-ge.nx, -ge.ny, 0)
+                        end
+                    end
+                end
+                local function side(dir) ctx.emit(sm, {vs[i], vs[j], low[j], low[i]}, {us[i], us[j], lower(us[j]), lower(us[i])}, dir) end
+                if n then side(n) else vs.side[i] = along and function() side(along) end end
+            end
+        end
+    end
+    if m.cap and m.shape ~= "mansard" and tn > 0.0 then
+        local capW, capH = Window.modValue(m, "capW"), Window.modValue(m, "capH")
+        local function capUv(a, b) return uv(a / su + 0.5, b / co / sv + 0.5) end
+        for _, line in ipairs(ridges(fs, E)) do
+            local a, b = line[1], line[2]
+            cap(ctx, sm, {vec3(a[1], a[2], base + a[3] * tn), vec3(b[1], b[2], base + b[3] * tn)}, tn, capUv, capW, capH)
+        end
+    end
+    steps(roofs, wall, thick, function(at, u0, u1, n, inner)
+        local function strip(mat, w0, w1, pick, tex, dir)
+            if w1 - w0 <= eps then return end
+            local p, hp, lp = at(w0)
+            local q, hq, lq = at(w1)
+            local p0, p1    = pick(hp, lp)
+            local q0, q1    = pick(hq, lq)
+            if p1 - p0 <= eps and q1 - q0 <= eps then return end
+            ctx.emit(mat, {vec3(p.x, p.y, p0), vec3(q.x, q.y, q0), vec3(q.x, q.y, q1), vec3(p.x, p.y, p1)}, {tex(w0, p0), tex(w1, q0), tex(w1, q1), tex(w0, p1)}, dir)
+        end
+        local function onRoof(u, z) return {u / su, z / sv} end
+        local function onWall(u, z) return {ctx.curbU(u), ctx.curbFaceV(top - z)} end
+        strip(sm, u0, u1, function(h, l) return math.max(l, h - thick), h end, onRoof, n)
+        local from = u0
+        for _, w in ipairs(inner or {}) do
+            local w0, w1 = math.max(u0, w[1]), math.min(u1, w[2])
+            if w1 > w0 then
+                strip(ctx.wallSm("right"), w0, w1, function(h, l) return l, math.max(l, h - thick) end, onWall, n)
+                strip(sm, from, w0, function(_, l) return l - thick, l end, onRoof, n * -1.0)
+                from = w1
+            end
+        end
+        if inner then strip(sm, from, u1, function(_, l) return l - thick, l end, onRoof, n * -1.0) end
+    end)
+    if ctx.gutterOn then
+        local gsm, gsu = ctx.gutterSm()
+        local n        = #eaves
+        local function out(i)
+            local d = C.horiz(eaves[i % n + 1] - eaves[i])
+            return vec3(d.y, -d.x, 0)
+        end
+        local run, cur = nil, nil
+        local function close()
+            if run and #run >= 2 then trough(ctx, gsm, run, gsu) end
+            run, cur = nil, nil
+        end
+        for i = 1, n do
+            local key = not (gables and gables[i]) and ctx.gutterOn(i) or nil
+            if key ~= cur then close() end
+            if key then
+                local a, b  = eaves[i], eaves[i % n + 1]
+                local parts = {{0.0, 1.0}}
+                if cuts and cuts[i] then
+                    parts        = {}
+                    local from   = 0.0
+                    local ex, ey = b.x - a.x, b.y - a.y
+                    local l2     = math.max(1e-12, ex * ex + ey * ey)
+                    local function on(q) return math.max(0.0, math.min(1.0, ((q.x - a.x) * ex + (q.y - a.y) * ey) / l2)) end
+                    for _, c in ipairs(cuts[i].list) do
+                        local c0, c1 = on(c.p0), on(c.p1)
+                        if c0 > from then parts[#parts + 1] = {from, c0} end
+                        from = c1
+                    end
+                    if from < 1.0 then parts[#parts + 1] = {from, 1.0} end
+                end
+                for k, part in ipairs(parts) do
+                    if k > 1 or part[1] > 0.0 then close() end
+                    local z = ends and ends[i] or base
+                    local p = vec3(a.x + (b.x - a.x) * part[1], a.y + (b.y - a.y) * part[1], z) - slab
+                    if not run then
+                        run, cur = {{p = p, o = out(i)}}, key
+                    else
+                        run[#run].o = (run[#run].o + out(i)):normalized()
+                    end
+                    run[#run + 1] = {p = vec3(a.x + (b.x - a.x) * part[2], a.y + (b.y - a.y) * part[2], z) - slab, o = out(i)}
+                end
+                if parts[#parts] and parts[#parts][2] < 1.0 then close() end
+            end
+        end
+        close()
+    end
+    local function v(z) return ctx.curbFaceV(top - (ctx.lift or 0.0) - z) end
+    for g = 1, #wall do
+        local a, b = wall[g], wall[g % #wall + 1]
+        local len  = C.flat(b - a):length()
+        local d    = C.horiz(b - a)
+        local out  = vec3(d.y, -d.x, 0)
+        local wsm  = ctx.wallSm("right")
+        local s0   = ctx.edgeS(g)
+        for _, vs in ipairs(roofs) do
+            local u0, z0, u1, z1 = crossing(vs, a, d, len)
+            if u0 and (z0 - thick > top + eps or z1 - thick > top + eps) then
+                local pa, pb = a + d * u0, a + d * u1
+                local ta, tb = math.max(top, z0 - thick), math.max(top, z1 - thick)
+                ctx.emit(wsm, {vec3(pa.x, pa.y, top), vec3(pb.x, pb.y, top), vec3(pb.x, pb.y, tb), vec3(pa.x, pa.y, ta)},
+                         {{ctx.curbU(s0 + u0), v(top)}, {ctx.curbU(s0 + u1), v(top)}, {ctx.curbU(s0 + u1), v(tb)}, {ctx.curbU(s0 + u0), v(ta)}}, out)
+            end
+        end
+    end
+end
+
+local function outlineUnder(m, wall, gables, top, cuts, noOver, sides)
+    gables     = aligned(wall, gables)
+    local over = Window.modValue(m, "over")
+    if m.shape == "mansard" then over = math.min(over, mansard.over) end
+    local thick              = Window.modValue(m, "thick")
+    local tn                 = math.tan(math.rad(Window.modValue(m, "pitch")))
+    local fs, E, _, pf, base = shapeOf(m, wall, gables, top, cuts, noOver, sides, over, tn, 1.0)
+    local polys              = {}
+    for _, f in ipairs(fs) do
+        local e = E[f.edge]
+        if e.w > 0 then
+            local poly = {}
+            for i, q in ipairs(f.pts) do poly[i] = vec3(q[1], q[2], 0) end
+            polys[#polys + 1] = {poly = poly, e = e}
+        end
+    end
+    return function(q)
+        local best = nil
+        for _, f in ipairs(polys) do
+            if C.inPoly(f.poly, q) then
+                local z = base + zOf(pf, ((q.x - f.e.px) * f.e.nx + (q.y - f.e.py) * f.e.ny) / f.e.w, tn) - thick
+                best    = best and math.max(best, z) or z
+            end
+        end
+        return best
+    end
+end
+
+-- =============================================================================
+-- SLICES
+-- =============================================================================
+
+local function toWorld(fr, x, y, z)
+    return vec3(fr.o.x + fr.u.x * x - fr.u.y * y, fr.o.y + fr.u.y * x + fr.u.x * y, z or 0.0)
+end
+
+local function toLocal(fr, p)
+    local dx, dy = p.x - fr.o.x, p.y - fr.o.y
+    return dx * fr.u.x + dy * fr.u.y, -dx * fr.u.y + dy * fr.u.x
+end
+
+local function ptsOf(piece)
+    local out = {}
+    for i, v in ipairs(piece) do out[i] = v.p end
+    return out
+end
+
+local function chord(piece, a, b)
+    local dx, dy = b.x - a.x, b.y - a.y
+    local L      = math.sqrt(dx * dx + dy * dy)
+    if L < 1e-6 then return nil end
+    dx, dy       = dx / L, dy / L
+    local n, pts = #piece, ptsOf(piece)
+    local cand   = {}
+    local function side(q) return dx * (q.y - a.y) - dy * (q.x - a.x) end
+    local function along(q) return (q.x - a.x) * dx + (q.y - a.y) * dy end
+    for i = 1, n do
+        local p, q   = piece[i].p, piece[i % n + 1].p
+        local sp, sq = side(p), side(q)
+        if math.abs(sp) < 1e-7 then
+            cand[#cand + 1] = {t = along(p), e = i, p = p}
+        elseif math.abs(sq) >= 1e-7 and (sp > 0) ~= (sq > 0) then
+            local f = sp / (sp - sq)
+            local x = vec3(p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, p.z)
+            cand[#cand + 1] = {t = along(x), e = i, p = x}
+        end
+    end
+    table.sort(cand, function(h, k) return h.t < k.t end)
+    local function inside(t)
+        local q = vec3(a.x + dx * t, a.y + dy * t, 0)
+        return C.inPoly(pts, q) and C.polyDist(pts, q) > 1e-4
+    end
+    local tm = L / 2.0
+    for k = 1, #cand - 1 do
+        local h0, h1 = cand[k], cand[k + 1]
+        if h1.t - h0.t > 1e-3 and h0.t <= tm + 1e-6 and h1.t >= tm - 1e-6 and inside((h0.t + h1.t) / 2.0) then return h0, h1 end
+    end
+    return nil
+end
+
+local function tidy(piece)
+    local out = {}
+    for _, v in ipairs(piece) do
+        local last = out[#out]
+        if last and C.flat(v.p - last.p):length() < snapLen then last.src = v.src else out[#out + 1] = v end
+    end
+    while #out > 1 and C.flat(out[#out].p - out[1].p):length() < snapLen do
+        out[1].p = out[#out].p
+        out[#out] = nil
+    end
+    return out
+end
+
+local function splitBy(piece, h0, h1)
+    local n = #piece
+    local function walk(e0, e1, X0, X1)
+        local out = {{p = X0, src = piece[e0].src}}
+        local i   = e0 % n + 1
+        while true do
+            out[#out + 1] = {p = piece[i].p, src = piece[i].src}
+            if i == e1 then break end
+            i = i % n + 1
+        end
+        out[#out + 1] = {p = X1, src = false}
+        return tidy(out)
+    end
+    return walk(h0.e, h1.e, h0.p, h1.p), walk(h1.e, h0.e, h1.p, h0.p)
+end
+
+local rectPush, rectJit = 0.05, 0.0007
+
+local function side2(a, b, q)
+    return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x)
+end
+
+local function inConvex(R, q)
+    for i = 1, #R do
+        if side2(R[i], R[i % #R + 1], q) < 0 then return false end
+    end
+    return true
+end
+
+local function segCross(a, b, c, d)
+    local rx, ry = b.x - a.x, b.y - a.y
+    local sx, sy = d.x - c.x, d.y - c.y
+    local den    = rx * sy - ry * sx
+    if math.abs(den) < 1e-12 then return nil end
+    local wx, wy = c.x - a.x, c.y - a.y
+    local t      = (wx * sy - wy * sx) / den
+    local u      = (wx * ry - wy * rx) / den
+    if t > 1e-9 and t < 1 - 1e-9 and u > 1e-9 and u < 1 - 1e-9 then return t, u end
+    return nil
+end
+
+local function rectBool(piece, R, keepIn)
+    local n, m = #piece, #R
+    local hits = {}
+    local onA  = {}
+    local onB  = {}
+    for i = 1, n do onA[i] = {} end
+    for j = 1, m do onB[j] = {} end
+    for i = 1, n do
+        local a, b = piece[i].p, piece[i % n + 1].p
+        for j = 1, m do
+            local t, u = segCross(a, b, R[j], R[j % m + 1])
+            if t then
+                local id = #hits + 1
+                hits[id] = {p = vec3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z)}
+                table.insert(onA[i], {t = t, id = id})
+                table.insert(onB[j], {t = u, id = id})
+            end
+        end
+    end
+    if #hits == 0 then
+        local pts   = ptsOf(piece)
+        local allIn = true
+        for _, q in ipairs(pts) do allIn = allIn and inConvex(R, q) end
+        if keepIn then return allIn and {piece} or {} end
+        return allIn and {} or {piece}
+    end
+    local A, B, aPos, bPos = {}, {}, {}, {}
+    for i = 1, n do
+        A[#A + 1] = {p = piece[i].p, e = piece[i].src}
+        table.sort(onA[i], function(x, y) return x.t < y.t end)
+        for _, h in ipairs(onA[i]) do
+            A[#A + 1]  = {p = hits[h.id].p, e = piece[i].src, ix = h.id}
+            aPos[h.id] = #A
+        end
+    end
+    for j = 1, m do
+        B[#B + 1] = {p = R[j]}
+        table.sort(onB[j], function(x, y) return x.t < y.t end)
+        for _, h in ipairs(onB[j]) do
+            B[#B + 1]  = {p = hits[h.id].p, ix = h.id}
+            bPos[h.id] = #B
+        end
+    end
+    local function goesIn(id)
+        local k = aPos[id]
+        local q = A[k % #A + 1].p
+        return inConvex(R, (A[k].p + q) * 0.5)
+    end
+    local out, seen = {}, {}
+    for id = 1, #hits do
+        if not seen[id] and goesIn(id) == keepIn then
+            local poly, cur, guard = {}, id, 0
+            repeat
+                seen[cur] = true
+                local k   = aPos[cur]
+                repeat
+                    poly[#poly + 1] = {p = A[k].p, src = A[k].e}
+                    k               = k % #A + 1
+                until A[k].ix
+                local j = bPos[A[k].ix]
+                repeat
+                    poly[#poly + 1] = {p = B[j].p, src = false}
+                    j               = keepIn and (j % #B + 1) or ((j - 2) % #B + 1)
+                until B[j].ix
+                cur   = B[j].ix
+                guard = guard + 1
+            until cur == id or guard > 64
+            poly = tidy(poly)
+            if #poly >= 3 then out[#out + 1] = poly end
+        end
+    end
+    return out
+end
+
+local function rectWorld(fr, rc, wall, z)
+    local x0, y0, x1, y1 = math.min(rc[1], rc[3]), math.min(rc[2], rc[4]), math.max(rc[1], rc[3]), math.max(rc[2], rc[4])
+    local function out(px, py) return not C.inPoly(wall, toWorld(fr, px, py, z)) end
+    local function far(side)
+        if side == 1 then return out((x0 + x1) / 2, y0 - 0.03) end
+        if side == 2 then return out(x1 + 0.03, (y0 + y1) / 2) end
+        if side == 3 then return out((x0 + x1) / 2, y1 + 0.03) end
+        return out(x0 - 0.03, (y0 + y1) / 2)
+    end
+    local touch = false
+    if far(1) then y0, touch = y0 - rectPush, true end
+    if far(2) then x1, touch = x1 + rectPush, true end
+    if far(3) then y1, touch = y1 + rectPush, true end
+    if far(4) then x0, touch = x0 - rectPush, true end
+    x0, y0, x1, y1 = x0 - rectJit, y0 - rectJit, x1 + rectJit, y1 + rectJit
+    return {toWorld(fr, x0, y0, z), toWorld(fr, x1, y0, z), toWorld(fr, x1, y1, z), toWorld(fr, x0, y1, z)}, touch
+end
+
+local function slices(wall, cuts)
+    local first = {}
+    for i, p in ipairs(wall) do first[i] = {p = p, src = i} end
+    local pieces, chords = {first}, {}
+    for k, c in ipairs(cuts) do
+        local mid = (c[1] + c[2]) * 0.5
+        for j, pc in ipairs(pieces) do
+            if C.inPoly(ptsOf(pc), mid) then
+                local h0, h1 = chord(pc, c[1], c[2])
+                if h0 then
+                    local a, b = splitBy(pc, h0, h1)
+                    if #a >= 3 and #b >= 3 then
+                        pieces[j] = a
+                        pieces[#pieces + 1] = b
+                        chords[k] = {h0.p, h1.p}
+                    end
+                end
+                break
+            end
+        end
+    end
+    return pieces, chords
+end
+
+local function roofed(pts, gables)
+    local fs, flat = Hip.faces(pts, gables), {}
+    for i, p in ipairs(pts) do flat[i] = {p.x, p.y} end
+    local got = 0.0
+    for _, f in ipairs(fs) do got = got + area2(f.pts) end
+    return got >= area2(flat) * covered
+end
+
+local function gablesFor(pts, src, shape, high, turn, forced)
+    local n, area = #pts, 0.0
+    for i = 1, n do
+        local p, q = pts[i], pts[i % n + 1]
+        area       = area + p.x * q.y - q.x * p.y
+    end
+    local dirs, outs, noOver = {}, {}, {}
+    for i = 1, n do
+        local d = C.flat(pts[i % n + 1] - pts[i])
+        dirs[i] = d
+        if d:length() > 1e-9 then d = d:normalized() end
+        outs[i]   = (area > 0) and vec3(d.y, -d.x, 0) or vec3(-d.y, d.x, 0)
+        noOver[i] = not src[i] or nil
+    end
+    local function alongOf(free)
+        local best, u = -1.0, vec3(1, 0, 0)
+        for i = 1, n do
+            if src[i] and not (free and forced[src[i]]) and dirs[i]:length() > best then best, u = dirs[i]:length(), dirs[i]:normalized() end
+        end
+        if turn then u = vec3(-u.y, u.x, 0) end
+        return u
+    end
+    local function held()
+        local gables = {}
+        for i = 1, n do if not src[i] or forced[src[i]] then gables[i] = true end end
+        return gables
+    end
+    local function split(u)
+        local v      = vec3(-u.y, u.x, 0)
+        local gables = held()
+        local slope  = 0
+        for i = 1, n do
+            local side = outs[i]:dot(v) * ((high == "right") and 1.0 or -1.0)
+            if not gables[i] then
+                if (shape == "gable" and math.abs(outs[i]:dot(u)) > sideCos) or (shape == "shed" and side <= sideCos) then gables[i] = true else slope = slope + 1 end
+            end
+        end
+        if slope == 0 then gables = held() end
+        if shape == "shed" and not roofed(pts, gables) then
+            for i = 1, n do
+                if src[i] and not forced[src[i]] and outs[i]:dot(v) * ((high == "right") and 1.0 or -1.0) > 0.0 then gables[i] = nil end
+            end
+        end
+        return gables
+    end
+    local first = split(alongOf(false))
+    if roofed(pts, aligned(pts, first)) then return first, noOver end
+    for _, gables in ipairs({split(alongOf(true)), held(), {}}) do
+        if roofed(pts, aligned(pts, gables)) then return gables, noOver end
+    end
+    return first, noOver
+end
+
+local function slicePlan(m, wall, fr, forced)
+    local r    = m.ring
+    local z    = wall[1] and wall[1].z or 0.0
+    local cuts = {}
+    for _, c in ipairs(r.cuts) do cuts[#cuts + 1] = {toWorld(fr, c[1], c[2], z), toWorld(fr, c[3], c[4], z)} end
+    local pieces, chords = slices(wall, cuts)
+    for _, rc in ipairs(r.rects or {}) do
+        local R    = rectWorld(fr, rc, wall, z)
+        local next = {}
+        for _, pc in ipairs(pieces) do
+            for _, x in ipairs(rectBool(pc, R, true)) do next[#next + 1] = x end
+            for _, x in ipairs(rectBool(pc, R, false)) do next[#next + 1] = x end
+        end
+        pieces = next
+    end
+    local out = {}
+    for k, pc in ipairs(pieces) do
+        local pts, src = {}, {}
+        for i, v in ipairs(pc) do pts[i], src[i] = vec3(v.p.x, v.p.y, z), v.src end
+        local own = nil
+        for _, a in ipairs(r.at) do
+            if not own and C.inPoly(pts, toWorld(fr, a.x, a.y)) then own = a end
+        end
+        local shape        = own and own.shape or m.shape or "gable"
+        local high         = own and own.high or (not own and m.high) or nil
+        local turn         = own and own.turn or (not own and r.turn) or nil
+        local gables, noOv = gablesFor(pts, src, (shape == "flat") and "hip" or shape, high, turn, forced or {})
+        out[k]             = {pts = pts, src = src, shape = shape, high = high, turn = turn, gables = gables, noOver = noOv, own = own}
+    end
+    return out, chords
+end
+
+local function flatOf(m, plain)
+    return setmetatable({pitch = 0.0, over = plain and 0.0 or nil}, {__index = m})
+end
+
+-- =============================================================================
 -- PUBLIC API
 -- =============================================================================
 
-M.build = build
-M.under = under
+M.build        = build
+M.outline      = outline
+M.outlineUnder = outlineUnder
+M.under        = under
+M.slicePlan    = slicePlan
+M.flatOf       = flatOf
+M.toWorld      = toWorld
+M.toLocal      = toLocal
+M.rectWorld    = rectWorld
 
 return M

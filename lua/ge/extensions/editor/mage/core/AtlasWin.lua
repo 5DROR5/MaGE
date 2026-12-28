@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - windows and doors built from an atlas part
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -13,7 +13,7 @@ local Gate = require("editor/mage/core/Gate")
 -- =============================================================================
 
 local minGlass  = 0.1
-local archSteps = 16
+local archSteps = 12
 local blockGap  = 0.012
 local trimOff   = 0.02
 local stripW    = 0.1
@@ -270,8 +270,8 @@ end
 -- PUBLIC API
 -- =============================================================================
 
-M.window   = window
-M.holeOf   = holeOf
-M.formOf   = formOf
+M.window = window
+M.holeOf = holeOf
+M.formOf = formOf
 
 return M

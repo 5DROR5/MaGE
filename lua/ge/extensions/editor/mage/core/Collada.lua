@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MaGE - COLLADA reader
--- Version: 1.0.3
+-- Version: 1.0.4
 -- License: AGPL-3.0 - https://www.gnu.org/licenses/agpl-3.0.html
 -- =============================================================================
 
@@ -152,11 +152,11 @@ end
 local function sourcesOf(mesh)
     local out = {}
     for _, src in ipairs(children(mesh, "source")) do
-        local arr        = child(src, "float_array")
-        local acc        = child(child(src, "technique_common"), "accessor")
-        local data       = numbers(arr and arr.text)
-        local nPar       = acc and #children(acc, "param") or 0
-        local str        = tonumber(acc and acc.attr.stride) or (nPar > 0 and nPar) or 1
+        local arr  = child(src, "float_array")
+        local acc  = child(child(src, "technique_common"), "accessor")
+        local data = numbers(arr and arr.text)
+        local nPar = acc and #children(acc, "param") or 0
+        local str  = tonumber(acc and acc.attr.stride) or (nPar > 0 and nPar) or 1
         out[src.attr.id] = {data = data, stride = str}
     end
     for _, vs in ipairs(children(mesh, "vertices")) do
@@ -374,7 +374,7 @@ end
 -- =============================================================================
 
 local function read(text)
-    local doc   = child(parseXml(text), "COLLADA")
+    local doc = child(parseXml(text), "COLLADA")
     if not doc then return nil, "not a COLLADA file" end
     local asset = child(doc, "asset")
     local unit  = tonumber(child(asset, "unit") and child(asset, "unit").attr.meter) or 1
@@ -412,8 +412,8 @@ local function read(text)
     for _, inst in ipairs(list) do
         local prims = cache[inst.geo]
         if not prims then
-            local mesh      = geos[inst.geo]
-            prims           = primitives(mesh, sourcesOf(mesh))
+            local mesh = geos[inst.geo]
+            prims      = primitives(mesh, sourcesOf(mesh))
             cache[inst.geo] = prims
         end
         local nm, det = cofactor(inst.m)
